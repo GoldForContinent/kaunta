@@ -913,14 +913,10 @@ body.nxt .overlay{padding-top:76px}
 const FRACT = {full:1, half:0.5, quarter:0.25};
 const FR_LBL = {full:'Full', half:'Half', quarter:'Quarter', shot:'Shot'};
 const PL = {cash:'Cash', mpesa:'M-Pesa', deni:'Debt', owner:'Owner'};
-const DEF_DRINKS = [
-  {id:'kc', name:'Kenya Cane', size:250, full:350, half:175, quarter:90, open:10, soldMl:0, divisible:1, shot_ml:0, shot_price:0, stockMl:2500, quick:1},
-  {id:'kg', name:'Kibao Gin', size:250, full:250, half:130, quarter:70, open:8, soldMl:0, divisible:1, shot_ml:0, shot_price:0, stockMl:2000, quick:1},
-  {id:'sm', name:'Senator Keg', size:500, full:180, half:95, quarter:50, open:10000, soldMl:0, divisible:1, shot_ml:0, shot_price:0, stockMl:10000, keg:1, quick:1,
-   cups:[{label:'1L mug',ml:1000,price:320},{label:'300ml cup',ml:300,price:110},{label:'250ml cup',ml:250,price:90}]},
-  {id:'tb', name:'Tusker Lager', size:500, full:250, half:0, quarter:0, open:15, soldMl:0, divisible:0, shot_ml:0, shot_price:0, stockMl:7500, quick:1},
-  {id:'gt', name:'Gilbeys', size:750, full:950, half:500, quarter:260, open:4, soldMl:0, divisible:1, shot_ml:0, shot_price:0, stockMl:3000, quick:1},
-];
+/* A new account never inherits demo data from this browser. The server seeds
+   a small labelled example catalogue when the bar is created; this local shell
+   only holds the cloud state after sign-in. */
+function localShell(barName){ return {bar:barName||'Kaunta', drinks:[], sales:[], debts:{}, regs:{}, open:Date.now(), seeded:false, restocks:[], shifts:[], stocktakes:[]}; }
 const KEY='kaunta2', OLD_KEY='kengele2';
 let DB = {};
 try{ DB = JSON.parse(localStorage.getItem(KEY)) || null; }catch(e){ DB = null; }
@@ -967,17 +963,14 @@ function normDB(){
   });
   (DB.sales||[]).forEach(s=>{ if(!s.uid) s.uid=''; if(!s.staff) s.staff=''; if(!s.round) s.round=''; });
 }
-if(!DB){
-  DB = {bar:'Mama Pima Gardens', drinks:DEF_DRINKS, sales:[], debts:{}, regs:{}, open:Date.now(), seeded:false, restocks:[], shifts:[], stocktakes:[]};
-  seed();
-}
+if(!DB) DB=localShell('Kaunta');
 normDB();
 const kes = n=>'KES ' + Math.round(n).toLocaleString('en-KE');
 const todayStr = d=>{const x=d||new Date();return x.getFullYear()+'-'+(x.getMonth()+1)+'-'+x.getDate();};
 
 /* =============== CLOUD: account + offline sync + subscription =============== */
 const DEFAULT_API='https://kaunta-api.kaunta-api.workers.dev';
-const K_BASE='kaunta_base', K_TOKEN='kaunta_token', K_SEQ='kaunta_seq', K_OUT='kaunta_outbox', K_SUB='kaunta_sub', K_MIG='kaunta_migrated', K_LINK='kaunta_linked';
+const K_BASE='kaunta_base', K_TOKEN='kaunta_token', K_SEQ='kaunta_seq', K_OUT='kaunta_outbox', K_SUB='kaunta_sub', K_MIG='kaunta_migrated', K_LINK='kaunta_linked', K_ACCT='kaunta_account';
 let API_BASE=localStorage.getItem(K_BASE)||DEFAULT_API;
 let TOKEN=localStorage.getItem(K_TOKEN)||'';
 let lastSeq=parseInt(localStorage.getItem(K_SEQ)||'0')||0;
@@ -985,6 +978,7 @@ let outbox=[]; try{ outbox=JSON.parse(localStorage.getItem(K_OUT))||[]; }catch(e
 let SUB=null; try{ SUB=JSON.parse(localStorage.getItem(K_SUB))||null; }catch(e){ SUB=null; }
 let migrated=(localStorage.getItem(K_MIG)==='1');
 let lastLinked=parseInt(localStorage.getItem(K_LINK)||'0')||0;
+let acctKey=localStorage.getItem(K_ACCT)||'';
 let PROFILE=null;
 let activeStaff=null;      // {id,name} picked at shift start; sales stamp this while set
 let staffList=null;        // cached employee list from /api/bar/staff
@@ -1011,8 +1005,24 @@ const storeCloud=()=>{
   localStorage.setItem(K_SUB,JSON.stringify(SUB));
   localStorage.setItem(K_MIG,migrated?'1':'0');
   localStorage.setItem(K_LINK,String(lastLinked));
+  if(acctKey) localStorage.setItem(K_ACCT,acctKey);
   if(API_BASE) localStorage.setItem(K_BASE,API_BASE);
 };
+/* Local state belongs to exactly one signed-in account. A different bar or
+   user must never inherit this device's previous ledger or pending outbox. */
+function accountKey(me){
+  const bar=(me&&me.bar&&me.bar.id)||'';
+  const user=(me&&me.user&&me.user.id)||'';
+  return bar&&user?bar+':'+user:'';
+}
+function resetLocalForAccount(key, barName){
+  [K_SEQ,K_OUT,K_SUB,K_MIG,K_LINK,K_ACCT,KEY,OLD_KEY].forEach(k=>localStorage.removeItem(k));
+  acctKey=key||'';
+  if(acctKey) localStorage.setItem(K_ACCT,acctKey);
+  DB=localShell(barName);
+  outbox=[]; lastSeq=0; SUB=null; lastLinked=0; migrated=true;
+  save(); storeCloud();
+}
 
 // Stamp the person on EVERY queued change, not just sales. Without this the
 // owner cannot tell who added stock, set an opening count or changed a price.
@@ -1426,25 +1436,24 @@ async function afterAuth(reconnect){
     if(!window._nwWired){ window._nwWired=true; autoReconnect(); }
     updateNw();
     const r=await api('/api/me','','GET');
-    if(r.ok){ PROFILE=r.data.user; }
+    const me=r.ok?r.data:null;
+    if(me) PROFILE=me.user;
     if(PROFILE){
       document.getElementById('gate').classList.add('hidden');
       document.getElementById('signup').classList.add('hidden');
       document.body.classList.remove('lock');
     }
-    const barName=(r.ok&&r.data.bar&&r.data.bar.name)||DB.bar||'My Bar';
-    if(!migrated && DB && DB.drinks){
-      const isOwner=PROFILE&&PROFILE.role==='owner';
-      if(isOwner){
-        if(DB.seeded){
-          DB={bar:barName, drinks:DEF_DRINKS.map(d=>({...d})), sales:[], debts:{}, regs:{}, open:Date.now(), seeded:false};
-          save();
-          document.getElementById('barName').innerHTML=barName+'<small>Bar Ledger</small>';
-        }
-        await migrateToCloud();
-      }else{
-        if(DB.seeded){ DB={bar:barName, drinks:[], sales:[], debts:{}, regs:{}, open:Date.now(), seeded:false}; save(); }
-        migrated=true; storeCloud();
+    const barName=(me&&me.bar&&me.bar.name)||DB.bar||'My Bar';
+    // Never carry this device's old ledger into a different account. The cloud
+    // bar is authoritative; the server already seeded its own examples.
+    if(PROFILE && me){
+      const key=accountKey(me);
+      if(key && acctKey!==key){
+        resetLocalForAccount(key,barName);
+      }else if(!acctKey){
+        acctKey=key; localStorage.setItem(K_ACCT,acctKey);
+        const stale=(DB&&DB.seeded)||(DB&&DB.bar&&barName&&DB.bar!==barName)||outbox.length>0;
+        if(stale) resetLocalForAccount(key,barName);
       }
     }
     // A fresh cloud DB is created without the audit arrays; restore them before
@@ -1463,27 +1472,6 @@ async function afterAuth(reconnect){
     console.error('afterAuth error', e);
     if(!TOKEN) try{ show('gate'); }catch(e2){}
   }
-}
-async function migrateToCloud(){
-  const ops=[];
-  ops.push({type:'set_bar',name:DB.bar});
-  DB.drinks.forEach(d=>{
-    const keg=isKeg(d)?1:0;
-    ops.push({type:'add_drink',id:d.id,name:d.name,size:d.size,full:d.full,half:d.half,quarter:d.quarter,
-      divisible:d.divisible,shot_ml:d.shot_ml||0,shot_price:d.shot_price||0,
-      cups:d.cups||[],stockMl:d.stockMl||0,open:d.open||0,keg,
-      barrels:d.barrels||0,barrelMl:d.barrelMl||50000});
-    ops.push({type:'set_open',drink:d.id,open:d.open,keg});
-  });
-  ops.push({type:'new_day'});
-  Object.entries(DB.debts||{}).filter(([,v])=>v>0).forEach(([w,v])=>ops.push({type:'add_debt',who:w,amount:v}));
-  while(ops.length){
-    outbox=ops.splice(0,200); localStorage.setItem(K_OUT,JSON.stringify(outbox));
-    const ok=await sync(); if(!ok) break;
-  }
-  outbox=[]; localStorage.setItem(K_OUT,'[]');
-  migrated=true; storeCloud();
-  toast('Connected — local ledger pushed to the cloud');
 }
 function autoReconnect(){
   window.addEventListener('online',()=>{ updateNw(); sync(); loadAnnounce(); });
@@ -1611,30 +1599,6 @@ function boot(){
     console.error('boot error', e);
     try{ show('gate'); }catch(e2){}
   }
-}
-
-/* =============== SEED DEMO =============== */
-function seed(){
-  const now=Date.now();
-  const mk=(dId,size,pay,who,ago,qty=1,dofs=0)=>{
-    const d=DB.drinks.find(x=>x.id===dId); if(!d) return;
-    const price=drinkPrice(d,size)*qty;
-    const pm=pourMl(d,size,qty);
-    d.soldMl += pm;
-    d.stockMl=Math.max(0,(d.stockMl===undefined?d.open*Ml(d):d.stockMl)-pm);
-    const t = new Date(now-ago*60000); t.setDate(t.getDate()+dofs);
-    DB.sales.push({t:+t, drink:dId, size, qty, price, pay, who:who||'', uid:'', staff:''});
-    if(pay==='deni' && who){ DB.debts[who]=(DB.debts[who]||0)+price; addReg(who); }
-  };
-  mk('kc','half','cash','',430); mk('kc','quarter','mpesa','',370);
-  mk('sm','cup0','cash','',300); mk('gt','full','deni','Wafula wa Corner',250,1);
-  mk('kg','quarter','deni','Brayo wa Pool',180); mk('tb','full','mpesa','',110);
-  mk('kc','full','cash','',70); mk('sm','cup2','deni','Wafula wa Corner',45,1);
-  mk('kc','quarter','cash','',30); mk('tb','half','mpesa','',25);
-  mk('sm','cup1','deni','Mama Njoki',20); mk('kc','full','cash','',10,1);
-  mk('kc','half','cash','',430,1,-1); mk('sm','cup0','cash','',300,3,-1);
-  mk('gt','full','deni','Wafula wa Corner',60,2,-1);
-  DB.seeded=true; save();
 }
 
 /* =============== NAV ============ */
@@ -3149,8 +3113,11 @@ async function changePass(){
 }
 async function logout(){
   try{ await api('/api/logout','','POST'); }catch(e){}
-  localStorage.removeItem(K_TOKEN); localStorage.removeItem(K_SEQ); localStorage.removeItem(K_SUB);
-  TOKEN=''; SUB=null; lastSeq=0; PROFILE=null;
+  // Drop every account-scoped trace: ledger, sync cursor, pending ops and the
+  // account marker. The next login must start from its own cloud bar only.
+  [K_TOKEN,K_SEQ,K_SUB,K_OUT,K_MIG,K_LINK,K_ACCT,KEY,OLD_KEY].forEach(k=>localStorage.removeItem(k));
+  TOKEN=''; SUB=null; lastSeq=0; outbox=[]; PROFILE=null; acctKey=''; lastLinked=0; migrated=false;
+  DB=localShell('Kaunta');
   document.getElementById('lgEmail').value='';
   history.replaceState(null,'','kaunta.html');
   show('gate');
@@ -3164,7 +3131,7 @@ function saveBar(){
 function wipeAll(){
   if(!confirm('Erase ALL data and start fresh?')) return;
   localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY);
-  DB={bar:'Mama Pima Gardens', drinks:DEF_DRINKS.map(d=>({...d})), sales:[], debts:{}, regs:{}, open:Date.now(), seeded:false, restocks:[], shifts:[], stocktakes:[]};
+  DB=localShell((DB&&DB.bar)||'Kaunta');
   save(); closeSheet(); go('dash'); renderDash(); renderStock(); toast('Fresh start. Tap the counter!');
 }
 

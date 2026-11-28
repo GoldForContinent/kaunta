@@ -1,6 +1,7 @@
 // Auth: email/password (PBKDF2) + opaque bearer sessions. One account per bar in v1.
 
 import { uuid, token, hashToken, hashPassword, randomSalt, TRIAL, json } from './util.js';
+import { sampleCatalog, drinkInsert, sampleChangeInsert } from './sample.js';
 
 function genJoinCode() {
   let c = '';
@@ -48,12 +49,17 @@ export async function register({ DB }, body) {
   const payMode = body.pay_mode === 'stk' ? 'stk' : 'manual';
   const priceCents = PLAN_PRICE[tier];
   try {
+    // Every new bar gets its own small, clearly-labelled example catalogue.
+    // No sales, debts, restocks, waste, counts or shifts are created here.
+    const samples = sampleCatalog(barId, userId, name, now);
     await DB.batch([
       DB.prepare("INSERT INTO users (id, email, pass_hash, pass_salt, name, role, bar_id, created_at) VALUES (?,?,?,?,?, 'owner', NULL, ?)").bind(userId, email, passHash, salt, name, now),
       DB.prepare('INSERT INTO bars (id, name, slug, join_code, owner_id, created_at) VALUES (?,?,?,?,?,?)').bind(barId, name, slug, genJoinCode(), userId, now),
       DB.prepare('UPDATE users SET bar_id = ? WHERE id = ?').bind(barId, userId),
       DB.prepare('INSERT INTO subscriptions (bar_id, status, trial_ends_at, current_period_end, price_cents, plan, pay_mode, updated_at) VALUES (?,?,?,NULL,?,?,?,?)').bind(barId, 'trial', now + TRIAL, priceCents, tier, payMode, now),
       DB.prepare('INSERT INTO bar_meta (bar_id, open, last_sync) VALUES (?,?,?)').bind(barId, now, now),
+      ...samples.map((s) => drinkInsert(DB, s.drink)),
+      ...samples.map((s) => sampleChangeInsert(DB, barId, s.payload, userId, name, now)),
     ]);
   } catch (e) {
     if (String(e).includes('UNIQUE') || String(e).includes('constraint')) return json({ error: 'Signup conflict — try a different name' }, 409);
