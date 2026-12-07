@@ -174,6 +174,23 @@ export async function summaryHandler({ DB }, ctx, q) {
 
   const debtOutstanding = (debts.results || []).reduce((a, d) => a + d.amount, 0);
 
+  // Cash/M-Pesa that should be on hand for this window: net drink sales plus
+  // debt payments received (debt_payment rows are stored as drink '_pay', pay 'cash').
+  const dpRow = await DB.prepare(`SELECT pay, COALESCE(SUM(price),0) AS s, COUNT(*) AS n FROM sales WHERE bar_id = ? AND t >= ? AND t <= ? AND drink = '_pay' GROUP BY pay`).bind(barId, from, until).all();
+  const debtPayments = { cash: 0, mpesa: 0, count: 0 };
+  (dpRow.results || []).forEach((r) => {
+    const p = String(r.pay || 'cash');
+    if (p === 'mpesa') debtPayments.mpesa += Math.max(0, r.s || 0);
+    else debtPayments.cash += Math.max(0, r.s || 0);
+    debtPayments.count += Math.max(0, r.n || 0);
+  });
+  totals.debt_payments_cash = debtPayments.cash;
+  totals.debt_payments_mpesa = debtPayments.mpesa;
+  totals.debt_payments_count = debtPayments.count;
+  totals.drawer_cash = Math.max(0, (totals.cash || 0) + debtPayments.cash);
+  totals.drawer_mpesa = Math.max(0, (totals.mpesa || 0) + debtPayments.mpesa);
+  totals.drawer_total = totals.drawer_cash + totals.drawer_mpesa;
+
   return json({
     ok: true,
     bar: { id: ctx.bar.id, name: ctx.bar.name, slug: ctx.bar.slug, join_code: ctx.bar.join_code },

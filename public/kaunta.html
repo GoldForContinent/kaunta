@@ -842,6 +842,10 @@ body.nxt .overlay{padding-top:76px}
       </div>
 
       <div class="card">
+        <div class="cardhead">Cash up · money to collect</div>
+        <div id="o-cashup"></div>
+      </div>
+      <div class="card">
         <div class="cardhead">Reports &amp; export</div>
         <div class="rowflex" style="gap:8px">
           <button class="btn small ghost" style="flex:1" onclick="Owner.copyReport()">Copy day report</button>
@@ -3412,6 +3416,7 @@ maybeShowInstall();
       heat.title='Pace today (KES/hour)';
       heat.innerHTML=hkes.map(n=>'<i '+((n>0)?'data-v':'')+' style="opacity:'+(n>0?.5+n/max*.5:1)+'"></i>').join('');
     }
+    renderCashup(d);
     renderStock(d);
     renderPrices(d);
     renderPlan(d);
@@ -3532,6 +3537,55 @@ maybeShowInstall();
     SUB=r.data.subscription||SUB;
     toastRes('Plan saved — your next payment uses this option');
     loadSummary();
+  }
+
+  /* Cash-up: what should be in hand for this window (net sales + debt payments received). */
+  function renderCashup(d){
+    const el=oE('cashup'); if(!el) return;
+    const t=d.totals||{};
+    const cashSales=Math.max(0,t.cash||0);
+    const mpesaSales=Math.max(0,t.mpesa||0);
+    const dpCash=Math.max(0,t.debt_payments_cash||0);
+    const dpMpesa=Math.max(0,t.debt_payments_mpesa||0);
+    const dpCount=Math.max(0,t.debt_payments_count||0);
+    const drawerCash=Math.max(0,t.drawer_cash!=null?t.drawer_cash:(cashSales+dpCash));
+    const drawerMpesa=Math.max(0,t.drawer_mpesa!=null?t.drawer_mpesa:(mpesaSales+dpMpesa));
+    const retCash=Math.max(0,t.returnsCash||0);
+    const retMpesa=Math.max(0,t.returnsMpesa||0);
+    const open=(d.shifts||[]).find(s=>!s.close_at);
+    const lastClosed=(d.shifts||[]).find(s=>!!s.close_at);
+    let shiftHtml='';
+    if(open){
+      const st=open.totals||{};
+      const expCash=Math.max(0,(st.cash||0)-(st.returnsCash||0));
+      const expMpesa=Math.max(0,(st.mpesa||0)-(st.returnsMpesa||0));
+      shiftHtml='<div class="subrow" style="margin-top:8px"><span>Shift on now ('+esc(open.user_name||'staff')+') expects cash</span><b>'+kes(expCash)+'</b></div>'+
+        '<div class="subrow"><span>Shift on now expects M-Pesa</span><b>'+kes(expMpesa)+'</b></div>';
+    } else if(lastClosed){
+      const st=lastClosed.totals||{};
+      const expCash=Math.max(0,(st.cash||0)-(st.returnsCash||0));
+      const expMpesa=Math.max(0,(st.mpesa||0)-(st.returnsMpesa||0));
+      const countedCash=Math.max(0,(lastClosed.stored&&lastClosed.stored.cash)||0);
+      const countedMpesa=Math.max(0,(lastClosed.stored&&lastClosed.stored.mpesa)||0);
+      const vCash=countedCash-expCash;
+      const vMpesa=countedMpesa-expMpesa;
+      const fmtV=v=> (v===0?'<span style="color:var(--mpesa)">matches</span>':(v>0?'<span style="color:var(--gold)">+'+kes(v)+' over</span>':'<span style="color:var(--ember)">'+kes(v)+' short</span>'));
+      shiftHtml='<div class="story-lead" style="margin-top:10px"><b>Last handover</b> · '+esc(lastClosed.user_name||'staff')+' · '+esc(new Date(lastClosed.close_at).toLocaleString('en-KE',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))+'</div>'+
+        '<div class="subrow"><span>Cash counted / expected</span><b>'+kes(countedCash)+' / '+kes(expCash)+' · '+fmtV(vCash)+'</b></div>'+
+        '<div class="subrow"><span>M-Pesa counted / expected</span><b>'+kes(countedMpesa)+' / '+kes(expMpesa)+' · '+fmtV(vMpesa)+'</b></div>';
+    }
+    el.innerHTML=
+      '<div class="subrow"><span>Cash sales (net of refunds)</span><b>'+kes(cashSales)+'</b></div>'+
+      '<div class="subrow"><span>+ Debt payments received in cash</span><b>'+kes(dpCash)+(dpCount?'<span style="color:var(--dim);font-weight:600"> · '+dpCount+'</span>':'')+'</b></div>'+
+      (retCash?'<div class="subrow"><span>Cash refunds already removed</span><b style="color:var(--ember)">-'+kes(retCash)+'</b></div>':'')+
+      '<div class="subrow" style="border-top:1px solid var(--line2);margin-top:6px;padding-top:8px"><span><b>Cash that should be on hand</b></span><b class="money" style="font-size:20px">'+kes(drawerCash)+'</b></div>'+
+      '<div class="subrow" style="margin-top:8px"><span>M-Pesa sales (net of refunds)</span><b>'+kes(mpesaSales)+'</b></div>'+
+      (dpMpesa?'<div class="subrow"><span>+ Debt payments received by M-Pesa</span><b>'+kes(dpMpesa)+'</b></div>':'')+
+      (retMpesa?'<div class="subrow"><span>M-Pesa refunds already removed</span><b style="color:var(--ember)">-'+kes(retMpesa)+'</b></div>':'')+
+      '<div class="subrow"><span><b>M-Pesa that should be received</b></span><b class="money" style="font-size:18px;color:var(--mpesa)">'+kes(drawerMpesa)+'</b></div>'+
+      '<div class="subrow" style="margin-top:6px"><span>Total to account for (cash + M-Pesa)</span><b>'+kes(drawerCash+drawerMpesa)+'</b></div>'+
+      shiftHtml+
+      '<p class="mini" style="margin-top:8px">This is for the selected period. Count the drawer and compare — differences usually mean a missed sale, a wrong payment type, or a refund not recorded.</p>';
   }
 
   function renderStocktake(d){
