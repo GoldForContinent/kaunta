@@ -1101,7 +1101,7 @@ function applyRemote(type,p){
       }
       break;
     }
-    case 'set_price': { const d=DB.drinks.find(x=>x.id===p.drink); if(d&&['full','half','quarter','shot_price','shot_ml'].indexOf(p.k)>-1) d[p.k]=p.v; break; }
+    case 'set_price': { const d=DB.drinks.find(x=>x.id===p.drink); if(d&&['full','half','quarter','shot_price','shot_ml','cost'].indexOf(p.k)>-1) d[p.k]=p.v; break; }
     case 'add_drink': {
       if(!DB.drinks.find(x=>x.id===p.id)){
         const cups=Array.isArray(p.cups)?p.cups:[];
@@ -3561,14 +3561,16 @@ maybeShowInstall();
   function renderPrices(d){
     const el=oE('prices'); if(!el) return;
     if(!d.drinks||!d.drinks.length){ el.innerHTML='<div class="empty">No prices to edit yet.</div>'; return; }
-    el.innerHTML=d.drinks.map(x=>'<div class="row"><div class="l"><b>'+esc(x.name)+'</b><span>'+(isGoods(x)?esc(unitName(x)):(isKeg(x)?'per cup':'per bottle'))+'</span></div>'+
-      '<div class="r" style="display:flex;gap:6px"><input type="number" min="0" step="1" value="'+(+x.full||0)+'" id="o-price-'+x.id+'" style="width:78px;text-align:center;padding:7px;margin:0">'+
+    el.innerHTML='<div class="subrow" style="border:none;font-size:11px;color:var(--dim);padding-bottom:6px"><span>Selling price / buying cost</span><span></span></div>'+d.drinks.map(x=>'<div class="row"><div class="l"><b>'+esc(x.name)+'</b><span>'+(isGoods(x)?esc(unitName(x)):(isKeg(x)?'per cup / barrel cost':'per bottle'))+'</span></div>'+
+      '<div class="r" style="display:flex;gap:6px;align-items:center"><label style="font-size:10px;color:var(--dim)">Sell</label><input type="number" min="0" step="1" value="'+(+x.full||0)+'" id="o-price-'+x.id+'" style="width:72px;text-align:center;padding:7px;margin:0">'+
+      '<label style="font-size:10px;color:var(--dim)">Cost</label><input type="number" min="0" step="1" value="'+(+x.cost||0)+'" id="o-cost-'+x.id+'" style="width:72px;text-align:center;padding:7px;margin:0">'+
       '<button class="btn small ghost" onclick="Owner.savePrice(\''+x.id+'\')">Save</button></div></div>').join('');
   }
   function savePrice(id){
-    const input=oE('price-'+id); if(!input) return;
-    const v=Math.max(0,Math.round(parseFloat(input.value)||0));
-    doOp([{type:'set_price',oid:oid(),drink:id,k:'full',v}], ()=>toastRes('Price updated on every till'));
+    const p=oE('price-'+id), c=oE('cost-'+id); if(!p) return;
+    const v=Math.max(0,Math.round(parseFloat(p.value)||0));
+    const cost=Math.max(0,Math.round(parseFloat((c&&c.value)||0)||0));
+    doOp([{type:'set_price',oid:oid(),drink:id,k:'full',v},{type:'set_price',oid:oid(),drink:id,k:'cost',v:cost}], ()=>toastRes('Price/cost updated on every till'));
   }
 
   function renderPlan(d){
@@ -3610,6 +3612,17 @@ maybeShowInstall();
     const drawerMpesa=Math.max(0,t.drawer_mpesa!=null?t.drawer_mpesa:(mpesaSales+dpMpesa));
     const retCash=Math.max(0,t.returnsCash||0);
     const retMpesa=Math.max(0,t.returnsMpesa||0);
+    // Estimated gross profit (only for drinks with a buying cost set)
+    let costTotal=0, costKnown=false;
+    (d.drinks||[]).forEach(x=>{
+      const c=Math.max(0,+x.cost||0); if(!c) return;
+      costKnown=true;
+      const soldMl=Math.max(0,+x.soldMl||0);
+      const isK=x.keg|| (x.cups && x.cups!=='[]' && x.cups!=='');
+      if(isK){ costTotal += c * (soldMl / Math.max(1,+x.barrelMl||50000)); }
+      else { costTotal += c * (soldMl / Math.max(1,+x.size||1)); }
+    });
+    const profitLine = costKnown ? '<div class="subrow" style="margin-top:8px"><span>Estimated gross profit (costs set)</span><b style="color:' + (((t.total||0)-costTotal)>=0?'var(--mpesa)':'var(--ember)') + '">'+kes(Math.round((t.total||0)-costTotal))+'</b></div><div class="subrow"><span>Estimated stock cost of what sold</span><b>'+kes(Math.round(costTotal))+'</b></div>' : '<div class="mini" style="margin-top:8px">Set a buying cost on each drink (Prices card) to see estimated profit.</div>';
     const open=(d.shifts||[]).find(s=>!s.close_at);
     const lastClosed=(d.shifts||[]).find(s=>!!s.close_at);
     let shiftHtml='';
@@ -3653,6 +3666,7 @@ maybeShowInstall();
       '<div class="subrow"><span><b>M-Pesa that should be received</b></span><b class="money" style="font-size:18px;color:var(--mpesa)">'+kes(drawerMpesa)+'</b></div>'+
       '<div class="subrow" style="margin-top:6px"><span>Total to account for (cash + M-Pesa)</span><b>'+kes(drawerCash+drawerMpesa)+'</b></div>'+
       shiftHtml+
+      profitLine+
       '<p class="mini" style="margin-top:8px">This is for the selected period. Count the drawer and compare — differences usually mean a missed sale, a wrong payment type, or a refund not recorded.</p>';
   }
 

@@ -19,7 +19,7 @@
 import { json, subState, TRIAL } from './util.js';
 
 const FRACT = { full: 1, half: 0.5, quarter: 0.25 };
-const PRICE_KEYS = new Set(['full', 'half', 'quarter', 'shot_price', 'shot_ml']);
+const PRICE_KEYS = new Set(['full', 'half', 'quarter', 'shot_price', 'shot_ml', 'cost']);
 
 // Loads (creating if missing) the bar's subscription, returns computed state.
 export async function subOf(DB, barId) {
