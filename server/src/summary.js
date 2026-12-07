@@ -133,7 +133,7 @@ export async function summaryHandler({ DB }, ctx, q) {
   const top = Object.entries(agg).sort((a, b) => b[1] - a[1]).slice(0, 4)
     .map(([id, v]) => ({ id, name: drinkMap.get(id)?.name || '?', value: v }));
 
-  const feed = sales.slice(-12).reverse().map((s) => {
+  const feed = sales.slice(-500).reverse().map((s) => {
     const d = drinkMap.get(s.drink);
     return {
       t: s.t, drink: s.drink, name: d ? d.name : s.drink, size: s.size, qty: s.qty,

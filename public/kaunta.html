@@ -846,12 +846,18 @@ body.nxt .overlay{padding-top:76px}
         <div id="o-cashup"></div>
       </div>
       <div class="card">
-        <div class="cardhead">Reports &amp; export</div>
+        <div class="cardhead">Reports &amp; export <span id="o-rangeLbl" style="margin-left:auto;font-size:9px;color:var(--dim)">Today</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn small ghost" onclick="Owner.setRange('today')">Today</button>
+          <button class="btn small ghost" onclick="Owner.setRange('yesterday')">Yesterday</button>
+          <button class="btn small ghost" onclick="Owner.setRange('week')">7 days</button>
+          <button class="btn small ghost" onclick="Owner.pickRange()">Pick dates</button>
+        </div>
         <div class="rowflex" style="gap:8px">
-          <button class="btn small ghost" style="flex:1" onclick="Owner.copyReport()">Copy day report</button>
+          <button class="btn small ghost" style="flex:1" onclick="Owner.copyReport()">Copy WhatsApp report</button>
           <button class="btn small ghost" style="flex:1" onclick="Owner.exportCsv()">Download CSV</button>
         </div>
-        <p class="mini" style="margin-top:8px">Owner comps are listed separately and never counted as collected money.</p>
+        <p class="mini" style="margin-top:8px">The report uses the selected period. Owner comps are listed separately and never counted as collected money.</p>
       </div>
 
       <div class="card">
@@ -3324,6 +3330,7 @@ maybeShowInstall();
   const PAY_LBL={cash:'Cash',mpesa:'M-Pesa',deni:'Debt',owner:'Owner'};
 
   let JOIN_CODE='', LAST_SUMMARY=null, DEBTS_SNAPSHOT=[], SUB=null, timer=null;
+  let OWNER_RANGE='today', OWNER_FROM=0, OWNER_UNTIL=0;
   let TAKE_COUNTS={}, TAKE_STOCK={}, TAKE_DIRTY={};
   let STORY=null, STORY_DAY=6, storyAt=0, storyBusy=false;
 
@@ -3371,12 +3378,45 @@ maybeShowInstall();
     loadSummary();
     loadStory(true);
   }
+  function ownerRangeBounds(){
+    const now=new Date();
+    let from=new Date(now), until=new Date(now);
+    if(OWNER_RANGE==='yesterday'){
+      from.setDate(from.getDate()-1); from.setHours(0,0,0,0);
+      until.setDate(until.getDate()-1); until.setHours(23,59,59,999);
+    } else if(OWNER_RANGE==='week'){
+      from.setDate(from.getDate()-6); from.setHours(0,0,0,0);
+      until.setHours(23,59,59,999);
+    } else if(OWNER_RANGE==='custom' && OWNER_FROM && OWNER_UNTIL){
+      from=new Date(OWNER_FROM); from.setHours(0,0,0,0);
+      until=new Date(OWNER_UNTIL); until.setHours(23,59,59,999);
+    } else { // today
+      from.setHours(0,0,0,0);
+      until.setHours(23,59,59,999);
+    }
+    if(until.getTime()>Date.now()+86400000) until=new Date();
+    return {from:from.getTime(), until:until.getTime(), tz:-new Date().getTimezoneOffset()};
+  }
+  function setOwnerRange(r, fromMs, untilMs){
+    OWNER_RANGE=r||'today';
+    if(fromMs) OWNER_FROM=fromMs;
+    if(untilMs) OWNER_UNTIL=untilMs;
+    loadSummary();
+  }
+  function ownerRangeLabel(){
+    if(OWNER_RANGE==='yesterday') return 'Yesterday';
+    if(OWNER_RANGE==='week') return 'Last 7 days';
+    if(OWNER_RANGE==='custom' && OWNER_FROM && OWNER_UNTIL){
+      const a=new Date(OWNER_FROM), b=new Date(OWNER_UNTIL);
+      return a.toLocaleDateString('en-KE',{day:'numeric',month:'short'})+' – '+b.toLocaleDateString('en-KE',{day:'numeric',month:'short'});
+    }
+    return 'Today';
+  }
   async function loadSummary(){
     if(typeof MODE!=='undefined' && MODE!=='owner') return;
-    const from=new Date(); from.setHours(0,0,0,0);
-    window._SFROM=from.getTime();
-    const tz=-from.getTimezoneOffset();
-    const r=await api('/api/summary?from='+from.getTime()+'&until='+Date.now()+'&tz='+tz,'');
+    const rng=ownerRangeBounds();
+    window._SFROM=rng.from;
+    const r=await api('/api/summary?from='+rng.from+'&until='+rng.until+'&tz='+rng.tz,'');
     if(!r.ok){
       if(r.data.error==='Not logged in'||r.data.error==='Session expired — log in again') logout();
       return;
@@ -3433,6 +3473,7 @@ maybeShowInstall();
     DEBTS_SNAPSHOT=d.debts||[];
     renderDebts(d);
     renderFeed(d.feed);
+    const rl=oE('rangeLbl'); if(rl) rl.textContent=ownerRangeLabel();
   }
 
   /* ---- 7-day story: plain-language reconstruction, from the server ---- */
@@ -3815,29 +3856,64 @@ maybeShowInstall();
       ()=>toastRes('Sale voided'));
   }
   function copyReport(){
-    const t=(LAST_SUMMARY&&LAST_SUMMARY.totals)||{};
-    const out=(LAST_SUMMARY&&LAST_SUMMARY.bar&&LAST_SUMMARY.bar.name||'Bar')+' — '+new Date().toLocaleDateString('en-KE')+' (Kaunta)\n\n'+
-      'Collected: '+kes(t.total||0)+'\n  Cash: '+kes(t.cash||0)+'\n  M-Pesa: '+kes(t.mpesa||0)+
-      '\nDebt today: '+kes(t.deni||0)+'\nOwner / comps (not collected): '+kes(t.owner||0)+
-      '\nReturns: '+kes(t.returns||0)+' ('+(t.returnsCount||0)+' items)\nSales: '+(t.count||0);
-    if(navigator.clipboard) navigator.clipboard.writeText(out).then(()=>toastRes('Report copied')).catch(()=>toastRes(out));
-    else toastRes(out);
+    const d=LAST_SUMMARY||{}, t=d.totals||{};
+    const name=(d.bar&&d.bar.name)||DB.bar||'Bar';
+    const range=ownerRangeLabel();
+    const lines=[];
+    lines.push('*'+name+' — '+range+'*');
+    lines.push('Collected: *'+kes(t.total||0)+'*');
+    lines.push('• Cash: '+kes(t.cash||0));
+    lines.push('• M-Pesa: '+kes(t.mpesa||0));
+    lines.push('• Debt given: '+kes(t.deni||0));
+    if((t.debt_payments_cash||0)+(t.debt_payments_mpesa||0)>0) lines.push('• Debt payments received: '+kes((t.debt_payments_cash||0)+(t.debt_payments_mpesa||0)));
+    lines.push('• Should be on hand (cash+M-Pesa): '+kes((t.drawer_cash||0)+(t.drawer_mpesa||0)));
+    if(t.owner) lines.push('• Owner/comps (not collected): '+kes(t.owner||0));
+    if(t.returns) lines.push('• Returns/voids: '+kes(t.returns||0)+' ('+(t.returnsCount||0)+')');
+    lines.push('Sales: '+(t.count||0));
+    const top=(d.top||[]).slice(0,3);
+    if(top.length){ lines.push(''); lines.push('Top movers: '+top.map(x=>x.name+' ('+kes(x.value)+')').join(', ')); }
+    const debts=(d.debts||[]).slice(0,5);
+    if(debts.length){ lines.push(''); lines.push('Debts outstanding: '+kes(d.debt_outstanding||0)); debts.forEach(x=>lines.push('• '+x.name+': '+kes(x.amount))); if((d.debts||[]).length>5) lines.push('• +'+((d.debts||[]).length-5)+' more'); }
+    const open=(d.shifts||[]).find(s=>!s.close_at);
+    const lastClosed=(d.shifts||[]).find(s=>!!s.close_at);
+    const sh=open||lastClosed;
+    if(sh){
+      const st=sh.totals||{};
+      const expCash=Math.max(0,(st.cash||0)-(st.returnsCash||0));
+      const counted=sh.close_at?Math.max(0,(sh.stored&&sh.stored.cash)||0):null;
+      lines.push(''); lines.push('Shift: '+(sh.user_name||'staff')+(sh.close_at?' (closed)':' (on now)'));
+      lines.push('• Expected cash: '+kes(expCash)+(counted!=null?' · counted '+kes(counted)+' ('+(counted-expCash===0?'matches':(counted-expCash>0?'+'+kes(counted-expCash)+' over':kes(counted-expCash)+' short'))+')':''));
+    }
+    lines.push(''); lines.push('_Sent from Kaunta_');
+    const out=lines.join('\n');
+    if(navigator.clipboard) navigator.clipboard.writeText(out).then(()=>toastRes('WhatsApp report copied')).catch(()=>{ prompt('Copy report:', out); });
+    else prompt('Copy report:', out);
   }
   function exportCsv(){
     const rows=[['time','drink','portion','qty','amount','pay','staff','return']];
-    ((LAST_SUMMARY&&LAST_SUMMARY.feed)||[]).forEach(s=>rows.push([
+    ((LAST_SUMMARY&&LAST_SUMMARY.feed)||[]).slice().reverse().forEach(s=>rows.push([
       new Date(s.t).toISOString(), s.name||s.drink, s.size||'full', s.qty||1,
-      Math.abs(s.price||0), s.pay||'', s.staff||s.who||'', s.isReturn?'yes':'no'
+      Math.abs(s.price||s.amount||0), s.pay||'', s.staff||s.who||'', (s.isReturn||(s.price||0)<0)?'yes':'no'
     ]));
     const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
     const a=document.createElement('a');
+    const tag=ownerRangeLabel().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'report';
     a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-    a.download='kaunta-sales-'+new Date().toISOString().slice(0,10)+'.csv';
+    a.download='kaunta-sales-'+tag+'.csv';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),2000);
-    toastRes('CSV downloaded');
+    toastRes('CSV downloaded ('+ownerRangeLabel()+')');
   }
-
+  function pickRange(){
+    const from=prompt('Start date (YYYY-MM-DD):', new Date(Date.now()-6*86400000).toISOString().slice(0,10));
+    if(!from) return;
+    const until=prompt('End date (YYYY-MM-DD):', new Date().toISOString().slice(0,10));
+    if(!until) return;
+    const f=new Date(from+'T00:00:00'); const u=new Date(until+'T00:00:00');
+    if(isNaN(f.getTime())||isNaN(u.getTime())){ toastRes('Invalid date'); return; }
+    OWNER_FROM=f.getTime(); OWNER_UNTIL=u.getTime(); OWNER_RANGE='custom';
+    loadSummary();
+  }
   async function showPay(){
     const card=oE('payCard'); if(!card) return;
     const price=SUB?Math.round(SUB.price_cents/100):500;
@@ -3881,7 +3957,7 @@ maybeShowInstall();
   }
   function stop(){ if(timer){ clearInterval(timer); timer=null; } }
 
-  window.Owner={start,stop,copyJoin,showPay,hidePay,requestStk,confirmPay,savePrice,savePlan,takeAdj,takeSet,takeReset,saveTake,delDrink,empAdd,empEdit,empDel,payDebt,writeOffDebt,voidSale,copyReport,exportCsv,loadSummary,loadStory,renderStory,selectStoryDay,copyWeek};
+  window.Owner={start,stop,copyJoin,showPay,hidePay,requestStk,confirmPay,savePrice,savePlan,takeAdj,takeSet,takeReset,saveTake,delDrink,empAdd,empEdit,empDel,payDebt,writeOffDebt,voidSale,copyReport,exportCsv,loadSummary,loadStory,renderStory,selectStoryDay,copyWeek,setRange:setOwnerRange,pickRange};
 })();
 </script>
 </body>
