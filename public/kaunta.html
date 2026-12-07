@@ -3632,7 +3632,17 @@ maybeShowInstall();
         '<div class="subrow"><span>Cash counted / expected</span><b>'+kes(countedCash)+' / '+kes(expCash)+' · '+fmtV(vCash)+'</b></div>'+
         '<div class="subrow"><span>M-Pesa counted / expected</span><b>'+kes(countedMpesa)+' / '+kes(expMpesa)+' · '+fmtV(vMpesa)+'</b></div>';
     }
+    const prev=d.prev&&d.prev.totals;
+    let cmp='';
+    if(prev){
+      const diff=(t.total||0)-(prev.total||0);
+      const pct = prev.total? Math.round((diff/Math.max(1,prev.total))*100) : null;
+      const arrow = diff===0 ? 'same as' : (diff>0 ? '▲ up' : '▼ down');
+      const color = diff===0 ? 'var(--dim)' : (diff>0 ? 'var(--mpesa)' : 'var(--ember)');
+      cmp = '<div class="subrow" style="margin-bottom:8px"><span>vs previous period</span><b style="color:'+color+'">'+arrow+' '+kes(Math.abs(diff))+(pct!==null?' ('+(diff>0?'+':'')+pct+'%)':'')+' · was '+kes(prev.total||0)+'</b></div>';
+    }
     el.innerHTML=
+      cmp+
       '<div class="subrow"><span>Cash sales (net of refunds)</span><b>'+kes(cashSales)+'</b></div>'+
       '<div class="subrow"><span>+ Debt payments received in cash</span><b>'+kes(dpCash)+(dpCount?'<span style="color:var(--dim);font-weight:600"> · '+dpCount+'</span>':'')+'</b></div>'+
       (retCash?'<div class="subrow"><span>Cash refunds already removed</span><b style="color:var(--ember)">-'+kes(retCash)+'</b></div>':'')+

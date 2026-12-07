@@ -195,6 +195,28 @@ export async function summaryHandler({ DB }, ctx, q) {
   totals.drawer_mpesa = Math.max(0, (totals.mpesa || 0) + debtPayments.mpesa);
   totals.drawer_total = totals.drawer_cash + totals.drawer_mpesa;
 
+  // Comparison: previous period of same length (for "is today good?" context).
+  let prev = null;
+  const span = Math.max(0, until - from);
+  if (span > 0 && span <= 8 * 86400000) {
+    const pFrom = from - span;
+    const pUntil = from;
+    const pRows = await DB.prepare(`SELECT pay,
+        COALESCE(SUM(CASE WHEN price>0 THEN price ELSE 0 END),0) AS gross,
+        COALESCE(SUM(CASE WHEN price<0 THEN -price ELSE 0 END),0) AS refunds,
+        COUNT(*) AS n
+      FROM sales WHERE bar_id=? AND t>=? AND t<? AND drink NOT IN ('_pay','_deni') AND pay IN ('cash','mpesa','deni') GROUP BY pay`)
+      .bind(barId, pFrom, pUntil).all();
+    const p = { cash: 0, mpesa: 0, deni: 0, total: 0, count: 0 };
+    (pRows.results || []).forEach((r) => {
+      const pay = String(r.pay || '');
+      const net = Math.max(0, (r.gross || 0) - Math.max(0, r.refunds || 0));
+      if (pay === 'cash' || pay === 'mpesa' || pay === 'deni') { p[pay] = net; p.count += Math.max(0, (r.n || 0)); }
+    });
+    p.total = p.cash + p.mpesa;
+    prev = { from: pFrom, until: pUntil, totals: p };
+  }
+
   return json({
     ok: true,
     bar: { id: ctx.bar.id, name: ctx.bar.name, slug: ctx.bar.slug, join_code: ctx.bar.join_code },
@@ -220,6 +242,7 @@ export async function summaryHandler({ DB }, ctx, q) {
     owner_take_units: ownerTakeUnits,
     drink_agg: drinkAgg,
     uid_totals: uidAgg,
+    prev,
     server_time: now,
   });
 }
