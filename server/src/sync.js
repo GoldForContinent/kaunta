@@ -34,7 +34,7 @@ export async function subOf(DB, barId) {
   return subState(row);
 }
 
-const TYPES = new Set(['sale', 'return_sale', 'add_debt', 'debt_payment', 'set_open', 'set_price', 'add_drink', 'delete_drink', 'new_day', 'set_bar', 'restock', 'waste', 'set_barrels', 'restock_barrels', 'set_barrel_ml', 'tap_barrel', 'set_drink_split', 'set_shift', 'stocktake']);
+const TYPES = new Set(['sale', 'return_sale', 'add_debt', 'debt_payment', 'debt_writeoff', 'set_open', 'set_price', 'add_drink', 'delete_drink', 'new_day', 'set_bar', 'restock', 'waste', 'set_barrels', 'restock_barrels', 'set_barrel_ml', 'tap_barrel', 'set_drink_split', 'set_shift', 'stocktake']);
 
 // Who did it? Ops carry the actor in different fields depending on type.
 function actorId(op) { return String(op.uid || op.by_user || '').slice(0, 64); }
@@ -167,6 +167,13 @@ export function applyStatements(barId, op, now, sizeOf) {
       q('UPDATE debts SET amount = MAX(0, amount - ?) WHERE bar_id = ? AND name = ?', amt, barId, who);
       q('INSERT INTO sales (bar_id, t, drink, size, qty, price, pay, who, note) VALUES (?,?,?,?,?,?,?,?,?)',
         barId, now, '_pay', '', 1, amt, 'cash', who, 'Debt payment');
+      break;
+    }
+    case 'debt_writeoff': {
+      // Forgive debt (no cash received). Reduce by amount, or clear fully when amount is omitted/0.
+      const amt = Math.max(0, Math.round(op.amount || 0));
+      if (amt > 0) q('UPDATE debts SET amount = MAX(0, amount - ?) WHERE bar_id = ? AND name = ?', amt, barId, who);
+      else q('UPDATE debts SET amount = 0 WHERE bar_id = ? AND name = ?', barId, who);
       break;
     }
     case 'set_open': {

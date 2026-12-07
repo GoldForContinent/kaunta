@@ -173,6 +173,10 @@ export async function summaryHandler({ DB }, ctx, q) {
   });
 
   const debtOutstanding = (debts.results || []).reduce((a, d) => a + d.amount, 0);
+  const debtAgeRows = await DB.prepare("SELECT who, MAX(t) as last_t, MIN(t) as first_t, COALESCE(SUM(price),0) as total FROM sales WHERE bar_id=? AND drink='_deni' AND who<>'' GROUP BY who").bind(barId).all();
+  const debtAge = {};
+  (debtAgeRows.results || []).forEach((r) => { debtAge[r.who] = { last_t: r.last_t, first_t: r.first_t, total: r.total }; });
+  const debtsOut = (debts.results || []).map((d) => ({ ...d, last_t: (debtAge[d.name] && debtAge[d.name].last_t) || 0, first_t: (debtAge[d.name] && debtAge[d.name].first_t) || 0 }));
 
   // Cash/M-Pesa that should be on hand for this window: net drink sales plus
   // debt payments received (debt_payment rows are stored as drink '_pay', pay 'cash').
@@ -202,7 +206,7 @@ export async function summaryHandler({ DB }, ctx, q) {
     debt_outstanding: debtOutstanding,
     debt_count: debts.results.length,
     drinks: drinks.results || [],
-    debts: debts.results || [],
+    debts: debtsOut,
     top,
     feed,
     regs: regsRes.results || [],

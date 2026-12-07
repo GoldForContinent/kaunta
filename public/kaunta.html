@@ -1076,6 +1076,11 @@ function applyRemote(type,p){
       DB.sales.push({t:p.t||Date.now(),drink:'_pay',size:'',qty:1,price:p.amount,pay:'cash',who:p.who,uid:p.uid||'',staff:p.staff||''});
       break;
     }
+    case 'debt_writeoff': {
+      const amt=Math.max(0,Math.round(p.amount||0));
+      DB.debts[p.who]=amt>0?Math.max(0,(DB.debts[p.who]||0)-amt):0;
+      break;
+    }
     case 'set_open': {
       const d=DB.drinks.find(x=>x.id===p.drink);
       if(d){
@@ -3769,6 +3774,7 @@ maybeShowInstall();
       case 'set_shift': return p.action==='open'?'Started a shift':'Closed a shift';
       case 'add_debt': return 'Added debt · '+esc(p.name||p.who||'')+' '+kes(p.amount||0);
       case 'debt_payment': return 'Debt payment · '+kes(p.amount||0);
+      case 'debt_writeoff': return 'Wrote off debt · '+esc(p.who||p.name||'')+' '+kes(p.amount||0);
       case 'new_day': return 'Started a new day';
       case 'set_bar': return 'Renamed the bar to '+(p.name||'');
       default: return it.type;
@@ -3786,30 +3792,6 @@ maybeShowInstall();
     const el=oE('top'); if(!el) return;
     if(!top||!top.length){ el.innerHTML='<div class="empty">No sales yet today.</div>'; return; }
     el.innerHTML=top.map(t=>'<div class="row"><div class="l"><b>'+esc(t.name)+'</b><span>top mover</span></div><div class="r"><b class="money" style="font-size:17px">'+kes(t.value)+'</b></div></div>').join('');
-  }
-  function renderDebts(d){
-    const el=oE('debts'); if(!el) return;
-    const sub=oE('debtSub'); if(sub) sub.textContent=kes(d.debt_outstanding)+' · '+d.debt_count+' debtors';
-    if(!d.debts||!d.debts.length){ el.innerHTML='<div class="empty">No outstanding debts. Clean books!</div>'; return; }
-    el.innerHTML=d.debts.map((x,i)=>{
-      const ini=(x.name||'?').trim().charAt(0).toUpperCase()||'?';
-      return '<div class="debtor"><div style="display:flex;align-items:center;gap:12px"><div class="av">'+ini+'</div>'+
-        '<div style="flex:1;min-width:0"><b style="font-size:15px">'+esc(x.name)+'</b><div style="font-size:11px;color:var(--dim)">debt outstanding</div></div>'+
-        '<div style="text-align:right"><b class="money red" style="font-size:19px">'+kes(x.amount)+'</b></div></div>'+
-        '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn small" style="flex:1;background:rgba(63,174,90,.14);color:var(--mpesa)" onclick="Owner.payDebt('+i+')">Receive payment</button>'+
-        '<button class="btn small" style="flex:1;background:rgba(255,255,255,.05);color:var(--dim);border:1px solid var(--line2)" onclick="Owner.clearDebt('+i+')">Clear</button></div></div>';
-    }).join('');
-  }
-  function payDebt(i){
-    const x=DEBTS_SNAPSHOT[i]; if(!x) return;
-    const v=Math.max(0,Math.round(parseFloat(prompt('Amount received from '+x.name+'?',x.amount))||0));
-    if(!v) return;
-    doOp([{type:'debt_payment',oid:oid(),who:x.name,amount:v}],()=>toastRes('Payment recorded — '+kes(v)));
-  }
-  function clearDebt(i){
-    const x=DEBTS_SNAPSHOT[i]; if(!x) return;
-    if(!confirm('Clear all debt for '+x.name+' ('+kes(x.amount)+')?')) return;
-    doOp([{type:'debt_payment',oid:oid(),who:x.name,amount:x.amount}],()=>toastRes(x.name+' cleared'));
   }
   function renderFeed(feed){
     const el=oE('feed'); if(!el) return;
@@ -3899,7 +3881,7 @@ maybeShowInstall();
   }
   function stop(){ if(timer){ clearInterval(timer); timer=null; } }
 
-  window.Owner={start,stop,copyJoin,showPay,hidePay,requestStk,confirmPay,savePrice,savePlan,takeAdj,takeSet,takeReset,saveTake,delDrink,empAdd,empEdit,empDel,payDebt,clearDebt,voidSale,copyReport,exportCsv,loadSummary,loadStory,renderStory,selectStoryDay,copyWeek};
+  window.Owner={start,stop,copyJoin,showPay,hidePay,requestStk,confirmPay,savePrice,savePlan,takeAdj,takeSet,takeReset,saveTake,delDrink,empAdd,empEdit,empDel,payDebt,writeOffDebt,voidSale,copyReport,exportCsv,loadSummary,loadStory,renderStory,selectStoryDay,copyWeek};
 })();
 </script>
 </body>
