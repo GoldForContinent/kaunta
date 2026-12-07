@@ -1931,6 +1931,27 @@ function renderDash(){
       al.innerHTML+=`<div class="alert alarm"><div class="sig">${IC('scale')}</div><div><h4>Too many small cash entries — avg ${kes(avg)}</h4><p>Many small cash sales. Worth a shift-end count against the shelf.</p></div></div>`;
     }
   }
+  // Actionable: quiet counter during an open shift
+  const openSh = (DB.shifts||[]).find(sh=>!sh.close_at);
+  if(openSh){
+    const lastSale = [...DB.sales].filter(x=>x.drink && x.drink!=='_pay' && x.drink!=='_deni' && !isRet(x)).sort((a,b)=>b.t-a.t)[0];
+    const quietMin = lastSale ? Math.round((Date.now()-lastSale.t)/60000) : Math.round((Date.now()-openSh.open_at)/60000);
+    const hr=new Date().getHours();
+    if(quietMin>=45 && hr>=8 && hr<=23){
+      alarms++;
+      al.innerHTML+=`<div class="alert alarm"><div class="sig">${IC('clock')}</div><div><h4>No sales recorded for ${quietMin} minutes</h4><p>A shift is open but the counter is quiet. If sales happened, they were not recorded.</p></div></div>`;
+    }
+  }
+  // Actionable: many voids/returns
+  const retCount = t.filter(isRet).length;
+  if(retCount>=3){
+    al.innerHTML+=`<div class="alert alarm"><div class="sig">${IC('alert')}</div><div><h4>${retCount} voids today</h4><p>Frequent voids can hide mistakes or leakage. Check the live feed.</p></div></div>`;
+  }
+  // Actionable: one person owes a lot
+  const bigDebtor = Object.entries(DB.debts||{}).find(([,v])=>v>=1500);
+  if(bigDebtor && debtOut<=2000){
+    al.innerHTML+=`<div class="alert alarm"><div class="sig">${IC('coins')}</div><div><h4>${esc(bigDebtor[0])} owes ${kes(bigDebtor[1])}</h4><p>Single-debtor limit is getting high. Consider collecting before giving more.</p></div></div>`;
+  }
   if(!al.innerHTML) al.innerHTML=`<div class="alert ok"><div class="sig">${IC('shield')}</div><div><h4>Everything adds up</h4><p>Sales, stock and payments all in sync. Keep the counter ticking, Boss.</p></div></div>`;
 
   renderStockCheck();
