@@ -1383,6 +1383,12 @@ async function doLogin(){
   if(!email||!pass){ err.textContent='Enter email and password'; err.style.display='block'; return; }
   const r=await api('/api/login',{email,password:pass});
   if(!r.ok){ err.textContent=r.data.error||'Login failed — check server URL in Settings'; err.style.display='block'; return; }
+  // The systems admin has no bar and no owner desk — send them to the admin console.
+  if(r.data.user && r.data.user.role==='admin'){
+    err.textContent='Admin accounts use the systems console — open /admin.html';
+    err.style.display='block';
+    return;
+  }
   TOKEN=r.data.token; storeCloud(); afterAuth(true);
 }
 async function doSignup(){
@@ -1453,6 +1459,16 @@ async function afterAuth(reconnect){
     const r=await api('/api/me','','GET');
     const me=r.ok?r.data:null;
     if(me) PROFILE=me.user;
+    // An admin token must never sit in the bar app's session slot: the admin has
+    // no bar, so every owner call would fail. Drop it and point at the console.
+    if(PROFILE && PROFILE.role==='admin'){
+      TOKEN=''; PROFILE=null;
+      try{ localStorage.removeItem(K_TOKEN); }catch(e){}
+      try{ show('gate'); staffShowLogin(); }catch(e){}
+      const le=document.getElementById('lgErr');
+      if(le){ le.textContent='Admin accounts sign in at the systems console — open /admin.html'; le.style.display='block'; }
+      return;
+    }
     if(PROFILE){
       document.getElementById('gate').classList.add('hidden');
       document.getElementById('signup').classList.add('hidden');
@@ -3854,6 +3870,41 @@ maybeShowInstall();
       if(!r.ok){ toastRes(r.data.error||'Could not remove'); return; }
       toastRes('Employee removed'); renderEmployees();
     });
+  }
+
+  /* ---- Debt ledger: shows how old each debt is, and offers two honest exits:
+     "Receive payment" records real cash on the till; "Write off" forgives the
+     debt without faking any money. Amounts and ages come from /api/summary. ---- */
+  function renderDebts(d){
+    const el=oE('debts'); if(!el) return;
+    const sub=oE('debtSub');
+    if(sub) sub.textContent=kes(d.debt_outstanding||0)+' · '+(d.debt_count||0)+' debtor'+((d.debt_count||0)===1?'':'s');
+    if(!d.debts||!d.debts.length){ el.innerHTML='<div class="empty">No outstanding debts. Clean books!</div>'; return; }
+    const now=Date.now();
+    el.innerHTML=d.debts.map((x,i)=>{
+      const ini=(x.name||'?').trim().charAt(0).toUpperCase()||'?';
+      const last=+x.last_t||+x.first_t||0;
+      const days=last?Math.max(0,Math.floor((now-last)/86400000)):0;
+      const age=last?(days<=0?'today':days+' day'+(days===1?'':'s')+' old'):'';
+      const ageStyle=days>=14?' style="color:var(--ember)"':(days>=7?' style="color:var(--gold)"':'');
+      return '<div class="debtor"><div style="display:flex;align-items:center;gap:12px"><div class="av">'+ini+'</div>'+
+        '<div style="flex:1;min-width:0"><b style="font-size:15px">'+esc(x.name)+'</b><div style="font-size:11px;color:var(--dim)">'+
+        (age?'<span'+ageStyle+'>'+age+'</span> · ':'')+'debt outstanding</div></div>'+
+        '<div style="text-align:right"><b class="money red" style="font-size:19px">'+kes(x.amount)+'</b></div></div>'+
+        '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn small" style="flex:1;background:rgba(63,174,90,.14);color:var(--mpesa)" onclick="Owner.payDebt('+i+')">Receive payment</button>'+
+        '<button class="btn small" style="flex:1;background:rgba(255,255,255,.05);color:var(--dim);border:1px solid var(--line2)" onclick="Owner.writeOffDebt('+i+')">Write off</button></div></div>';
+    }).join('');
+  }
+  function payDebt(i){
+    const x=DEBTS_SNAPSHOT[i]; if(!x) return;
+    const v=Math.max(0,Math.round(parseFloat(prompt('Amount received from '+x.name+'?',x.amount))||0));
+    if(!v) return;
+    doOp([{type:'debt_payment',oid:oid(),who:x.name,amount:v}],()=>toastRes('Payment recorded — '+kes(v)));
+  }
+  function writeOffDebt(i){
+    const x=DEBTS_SNAPSHOT[i]; if(!x) return;
+    if(!confirm('Write off '+kes(x.amount)+' for '+x.name+'? This forgives the debt — no cash is recorded.')) return;
+    doOp([{type:'debt_writeoff',oid:oid(),who:x.name,amount:x.amount}],()=>toastRes(x.name+' written off'));
   }
 
   function auditText(it){
