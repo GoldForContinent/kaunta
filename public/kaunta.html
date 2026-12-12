@@ -24,21 +24,19 @@
   --ink:#0d0f0c;
   --ink2:#14160f;
   --coal:#191c14;
-  --card:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,0) 34%);
+  --card:linear-gradient(180deg,rgba(255,255,255,.025),rgba(255,255,255,0) 30%);
   --paper:#f4ead6;
-  --dim:#9a917c;
+  --dim:#8c806a;
   --gold:#e9b95c;
   --gold2:#ffd98a;
-  --gold-dk:#8a5a14;
   --mpesa:#3fae5a;
-  --mpesa-dk:#2c8a44;
   --ember:#ff5c38;
-  --ember-dk:#d63c1c;
-  --line:rgba(244,234,214,.09);
-  --line2:rgba(244,234,214,.16);
+  --line:rgba(244,234,214,.07);
+  --line2:rgba(244,234,214,.14);
   --serif:'Fraunces',Georgia,serif;
   --sans:'Inter',system-ui,-apple-system,sans-serif;
   --nav-h:74px;
+  --radius:18px;
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{scroll-behavior:smooth}
@@ -115,21 +113,21 @@ main{padding:18px 16px 30px;position:relative;z-index:2}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 
 /* ============ stat cards ============ */
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
 .stat{
-  position:relative;border:1px solid var(--line);border-radius:18px;padding:15px;background:var(--card);
-  overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.04);
+  position:relative;border:1px solid var(--line2);border-radius:var(--radius);padding:16px;background:var(--card);
+  overflow:hidden;box-shadow:0 6px 20px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.03);
 }
-.stat::before{content:'';position:absolute;inset:0;background:radial-gradient(120px 90px at 100% 0%,var(--glow,transparent),transparent 70%);opacity:.5;pointer-events:none}
-.stat .lbl{font-size:9.5px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:1.8px;display:flex;align-items:center;gap:6px}
-.stat .lbl .cdot{width:9px;height:9px;border-radius:3px}
-.stat .val{font-family:var(--serif);font-weight:800;font-size:25px;margin-top:10px;letter-spacing:.2px}
-.stat.cash{--glow:rgba(233,185,92,.18)}.stat.cash .cdot{background:var(--gold)}
-.stat.mpesa{--glow:rgba(63,174,90,.18)}.stat.mpesa .cdot{background:var(--mpesa)}
-.stat.deni{--glow:rgba(255,92,56,.18)}.stat.deni .cdot{background:var(--ember)}
-.stat.all{--glow:rgba(255,217,138,.22)}.stat.all .cdot{background:var(--paper)}
-.stat.ret{--glow:rgba(255,92,56,.18)}.stat.ret .cdot{background:var(--ember)}
-.stat.owner{--glow:rgba(147,183,230,.20)}.stat.owner .cdot{background:#93b7e6}
+.stat::before{content:'';position:absolute;inset:0;background:radial-gradient(100px 80px at 100% 0%,var(--glow,transparent),transparent 60%);opacity:.4;pointer-events:none}
+.stat .lbl{font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:1.6px;display:flex;align-items:center;gap:5px}
+.stat .lbl .cdot{width:7px;height:7px;border-radius:3px}
+.stat .val{font-family:var(--serif);font-weight:800;font-size:24px;margin-top:8px;letter-spacing:.1px}
+.stat.cash{--glow:rgba(233,185,92,.16)}.stat.cash .cdot{background:var(--gold)}
+.stat.mpesa{--glow:rgba(63,174,90,.16)}.stat.mpesa .cdot{background:var(--mpesa)}
+.stat.deni{--glow:rgba(255,92,56,.16)}.stat.deni .cdot{background:var(--ember)}
+.stat.all{--glow:rgba(255,217,138,.20)}.stat.all .cdot{background:var(--paper)}
+.stat.ret{--glow:rgba(255,92,56,.16)}.stat.ret .cdot{background:var(--ember)}
+.stat.owner{--glow:rgba(147,183,230,.18)}.stat.owner .cdot{background:#93b7e6}
 
 /* ============ cards ============ */
 .card{
@@ -139,17 +137,18 @@ main{padding:18px 16px 30px;position:relative;z-index:2}
 .cardhead{display:flex;align-items:center;gap:9px;font-size:9.5px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--dim);margin-bottom:12px}
 .cardhead svg{color:var(--gold)}
 .hero{
-  border-radius:22px;padding:20px;margin-bottom:14px;position:relative;overflow:hidden;
+  border-radius:var(--radius);padding:24px 20px 16px;position:relative;overflow:hidden;
   background:
-    radial-gradient(320px 180px at 90% -20%, rgba(255,217,138,.16), transparent 60%),
-    linear-gradient(160deg,#1d2016,#14160f);
-  border:1px solid rgba(233,185,92,.16);box-shadow:0 14px 40px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.05);
+    radial-gradient(340px 200px at 110% -30%, rgba(255,217,138,.14), transparent 50%),
+    linear-gradient(160deg,#0f1110,#121410);
+  border:1px solid rgba(233,185,92,.12);box-shadow:0 10px 35px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.03);
 }
-.hero .lbl{font-size:10px;font-weight:700;color:var(--dim);letter-spacing:2.4px;text-transform:uppercase;display:flex;align-items:center;gap:8px}
-.hero .total{display:flex;align-items:baseline;gap:4px;margin-top:10px;flex-wrap:wrap}
-.hero .foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-top:16px;padding-top:14px;border-top:1px dashed rgba(244,234,214,.12)}
-.hero .foot span{font-size:11px;color:var(--dim)}
-.hero .foot b{font-size:13px;font-family:var(--serif)}
+.hero .lbl{font-size:10px;font-weight:700;color:var(--dim);letter-spacing:2.2px;text-transform:uppercase;display:flex;align-items:center;gap:6px}
+.hero .total{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap}
+.hero .total .k{font-size:10px;margin-right:1px}
+.hero .foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(244,234,214,.1)}
+.hero .foot span{font-size:10px;color:var(--dim)}
+.hero .foot b{font-size:12px;font-family:var(--serif);color:var(--paper)}
 
 /* ============ alerts ============ */
 .alert{display:flex;gap:12px;padding:14px;border-radius:16px;margin-bottom:10px;border:1px solid var(--line);background:var(--card);box-shadow:0 6px 18px rgba(0,0,0,.18)}
@@ -795,17 +794,19 @@ body.nxt .overlay{padding-top:76px}
       <p class="sub">The whole bar in one place. Switch to Till whenever you are behind the counter.</p>
 
       <div class="tools">
-        <span class="pill2" id="o-netPill">…</span>
-        <span class="pill2" id="o-subPill">…</span>
-        <span class="pill2 gold" id="o-joinPill" title="Share this code with your bartenders" onclick="Owner.copyJoin()" style="cursor:pointer">JOIN&nbsp;<b id="o-joinCode" style="letter-spacing:2px">—</b></span>
+        <span class="pill" title="Share this code with your bartenders" onclick="Owner.copyJoin()" style="cursor:pointer">JOIN&nbsp;<b id="o-joinCode" style="letter-spacing:2px">—</b></span>
+        <span class="pill gold" id="o-subPill">subscription</span>
       </div>
 
       <div class="hero">
         <div id="o-lockBanner"></div>
-        <div class="lbl">Collected today (cash + M-Pesa)</div>
-        <div class="total"><span class="k">KES</span><span class="money fig-lg" id="o-heroTotal">0</span></div>
-        <div class="foot">
-          <span>Debt today <b id="o-heroDeni" class="money red">KES 0</b></span>
+        <div class="lbl" style="margin-bottom:6px">Collected today</div>
+        <div class="total" style="justify-content:flex-start;align-items:flex-start;gap:4px;margin-top:6px">
+          <span class="k">KES</span>
+          <span class="money fig-lg" id="o-heroTotal">0</span>
+        </div>
+        <div class="foot" style="padding-top:6px;gap:4px 8px">
+          <span>Debt <b id="o-heroDeni" class="money red">KES 0</b></span>
           <span>Returns <b id="o-heroReturns" class="money red">KES 0</b></span>
           <span>Sales <b id="o-heroSales" class="money grn">0</b></span>
           <span>Shift <b id="o-heroShift">—</b></span>
