@@ -197,7 +197,15 @@ export function applyStatements(barId, op, now, sizeOf) {
     case 'add_drink': {
       const keg = op.keg !== undefined ? (op.keg ? 1 : 0) : (Array.isArray(op.cups) && op.cups.length ? 1 : 0);
       const stock = Math.max(0, Math.round(op.stockMl || 0));
-      const open = keg ? Math.max(0, Math.round(Number(op.open) || stock)) : 0;
+      // `open` is the opening count used by the first stock-take when no previous
+      // take exists. Keep the stock the owner enters when creating the product so
+      // the first take does not treat opening bottles/packs as already consumed.
+      const unitsPer = Math.max(1, parseFloat(op.size) || 1);
+      const open = keg
+        ? Math.max(0, Math.round(Number(op.open) || stock))
+        : op.goods
+          ? Math.max(0, Math.round((Number(op.open) || stock / unitsPer) * 1000) / 1000)
+          : Math.max(0, Math.round(Number(op.open) || stock / unitsPer));
       const barrels = keg ? Math.max(0, Math.round(op.barrels || 0)) : 0;
       const barrelMl = Math.max(1000, Math.round(op.barrelMl || 50000));
       q('INSERT OR IGNORE INTO drinks (id, bar_id, name, size, full, half, quarter, open, soldMl, divisible, shot_ml, shot_price, cups, stockMl, keg, barrels, barrelMl, goods, unit, sub_unit, cost) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?)',
