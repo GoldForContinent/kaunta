@@ -17,7 +17,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
       open: 6, stockMl: 3000, divisible: 0,
       shot_ml: 0, shot_price: 0, cups: [],
       keg: 0, barrels: 0, barrelMl: 50000,
-      goods: 0, unit: '', sub_unit: '',
+      goods: 0, unit: '', sub_unit: '', cost: 180,
     },
     {
       name: 'Example · Gin (full / half / quarter / shots)',
@@ -25,7 +25,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
       open: 5, stockMl: 3750, divisible: 1,
       shot_ml: 50, shot_price: 90, cups: [],
       keg: 0, barrels: 0, barrelMl: 50000,
-      goods: 0, unit: '', sub_unit: '',
+      goods: 0, unit: '', sub_unit: '', cost: 550,
     },
     {
       name: 'Example · Keg (cups + reserve barrel)',
@@ -34,7 +34,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
       shot_ml: 0, shot_price: 0,
       cups: [cup('300ml cup', 300, 120), cup('500ml mug', 500, 200)],
       keg: 1, barrels: 1, barrelMl: 50000,
-      goods: 0, unit: '', sub_unit: '',
+      goods: 0, unit: '', sub_unit: '', cost: 6500,
     },
     {
       name: 'Example · Cigarettes (pack / stick)',
@@ -42,7 +42,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
       open: 2, stockMl: 40, divisible: 0,
       shot_ml: 1, shot_price: 15, cups: [],
       keg: 0, barrels: 0, barrelMl: 50000,
-      goods: 1, unit: 'pack', sub_unit: 'stick',
+      goods: 1, unit: 'pack', sub_unit: 'stick', cost: 160,
     },
     {
       name: 'Example · Soda (single piece)',
@@ -50,7 +50,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
       open: 5, stockMl: 5, divisible: 0,
       shot_ml: 0, shot_price: 0, cups: [],
       keg: 0, barrels: 0, barrelMl: 50000,
-      goods: 1, unit: 'piece', sub_unit: '',
+      goods: 1, unit: 'piece', sub_unit: '', cost: 70,
     },
   ];
 
@@ -64,7 +64,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
       divisible: r.divisible, shot_ml: r.shot_ml, shot_price: r.shot_price,
       cups: r.cups, stockMl: r.stockMl, open: r.open, keg: r.keg,
       goods: r.goods, unit: r.unit, sub_unit: r.sub_unit,
-      barrels: r.barrels, barrelMl: r.barrelMl,
+      barrels: r.barrels, barrelMl: r.barrelMl, cost: r.cost,
       oid: 'sample-' + id, uid: ownerId, actor: ownerName, t: now,
     };
     return { drink, payload };
@@ -74,7 +74,7 @@ export function sampleCatalog(barId, ownerId, ownerName, now) {
 export const DRINK_COLUMNS = [
   'id', 'bar_id', 'name', 'size', 'full', 'half', 'quarter', 'open', 'soldMl',
   'divisible', 'shot_ml', 'shot_price', 'cups', 'stockMl', 'keg', 'barrels',
-  'barrelMl', 'goods', 'unit', 'sub_unit',
+  'barrelMl', 'goods', 'unit', 'sub_unit', 'cost',
 ];
 
 export function drinkInsert(DB, d) {

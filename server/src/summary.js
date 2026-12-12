@@ -3,6 +3,15 @@
 import { json } from './util.js';
 import { subOf, pourMlOf, isKeg } from './sync.js';
 
+// Convert one sale row back into stock units (bottles, packs or full barrels).
+// drinks.cost is always the buying price for one of those units.
+function saleStockUnits(info, s) {
+  if (!info) return 0;
+  const raw = pourMlOf(info, s.size, s.qty);
+  if (isKeg(info)) return raw / Math.max(1, +info.barrelMl || 50000);
+  return raw / Math.max(1, +info.size || 1);
+}
+
 export async function summaryHandler({ DB }, ctx, q) {
   // The merged shell gates Owner mode in the UI; enforce it here too.
   if (!ctx.user || ctx.user.role !== 'owner') return json({ error: 'Owner only' }, 403);
@@ -92,6 +101,56 @@ export async function summaryHandler({ DB }, ctx, q) {
   const drinkMap = new Map((drinks.results || []).map((d) => [d.id, d]));
   const salesRaw = salesRes.results || [];
   const sales = salesRaw.slice().reverse();
+
+  /* ---- Cost of goods sold and gross profit -------------------------------
+     A sale carries the serving size, so convert it back into stock units and
+     multiply by the current buying cost. Owner comps move stock but earn no
+     money: their cost is included, their price is not revenue. Returns are
+     negative sale rows, so they credit the cost back automatically. */
+  const profitMap = new Map();
+  const uncostedSold = new Set();
+  salesRaw.forEach((s) => {
+    const d = drinkMap.get(s.drink);
+    if (!d) return;
+    const sign = (s.price || 0) < 0 ? -1 : 1;
+    const units = saleStockUnits(d, s) * sign;
+    const cost = Math.max(0, +d.cost || 0);
+    let p = profitMap.get(d.id);
+    if (!p) {
+      p = { id: d.id, name: d.name, revenue: 0, cogs: 0, units: 0, cost_known: cost > 0 };
+      profitMap.set(d.id, p);
+    }
+    if (String(s.pay || '') !== 'owner') p.revenue += s.price || 0;
+    if (cost > 0) {
+      p.cogs += units * cost;
+      p.units += units;
+    } else if (sign > 0) {
+      uncostedSold.add(d.name);
+    }
+  });
+  const profitDrinks = [...profitMap.values()].map((p) => {
+    const revenue = Math.round(p.revenue);
+    const cogs = Math.round(p.cogs);
+    const profit = revenue - cogs;
+    return {
+      id: p.id, name: p.name, revenue, cogs, profit,
+      margin: p.cost_known && revenue > 0 ? Math.round((profit / revenue) * 100) : null,
+      cost_known: p.cost_known,
+    };
+  }).sort((a, b) => b.profit - a.profit);
+  // Only products with a known buying price can be reconciled. Revenue from
+  // uncosted products is left out of the headline instead of being reported as
+  // pure profit, and their names are returned so the owner can fill the gap.
+  const costedDrinks = profitDrinks.filter((p) => p.cost_known);
+  const cogsTotal = costedDrinks.reduce((a, p) => a + p.cogs, 0);
+  const profitRevenue = costedDrinks.reduce((a, p) => a + p.revenue, 0);
+  const anyCost = (drinks.results || []).some((d) => (+d.cost || 0) > 0);
+  totals.revenue_for_profit = profitRevenue;
+  totals.cogs = cogsTotal;
+  totals.gross_profit = Math.round(profitRevenue - cogsTotal);
+  totals.profit_margin = profitRevenue > 0 ? Math.round((totals.gross_profit / profitRevenue) * 100) : null;
+  totals.costed = anyCost;
+  totals.uncosted_drinks = [...uncostedSold];
 
   const hourly = new Array(24).fill(0);
   const hourlyKes = new Array(24).fill(0);
@@ -230,6 +289,7 @@ export async function summaryHandler({ DB }, ctx, q) {
     drinks: drinks.results || [],
     debts: debtsOut,
     top,
+    profit_drinks: profitDrinks,
     feed,
     regs: regsRes.results || [],
     restocks: restocksRes.results || [],

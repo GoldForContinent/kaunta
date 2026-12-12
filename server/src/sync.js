@@ -200,7 +200,7 @@ export function applyStatements(barId, op, now, sizeOf) {
       const open = keg ? Math.max(0, Math.round(Number(op.open) || stock)) : 0;
       const barrels = keg ? Math.max(0, Math.round(op.barrels || 0)) : 0;
       const barrelMl = Math.max(1000, Math.round(op.barrelMl || 50000));
-      q('INSERT OR IGNORE INTO drinks (id, bar_id, name, size, full, half, quarter, open, soldMl, divisible, shot_ml, shot_price, cups, stockMl, keg, barrels, barrelMl, goods, unit, sub_unit) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?)',
+      q('INSERT OR IGNORE INTO drinks (id, bar_id, name, size, full, half, quarter, open, soldMl, divisible, shot_ml, shot_price, cups, stockMl, keg, barrels, barrelMl, goods, unit, sub_unit, cost) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?)',
         String(op.id || 'd' + now).slice(0, 64), barId, String(op.name || 'Drink').slice(0, 60),
         Math.max(1, parseFloat(op.size) || 250),
         Math.max(0, Math.round(op.full || 0)), Math.max(0, Math.round(op.half || 0)), Math.max(0, Math.round(op.quarter || 0)),
@@ -209,7 +209,8 @@ export function applyStatements(barId, op, now, sizeOf) {
         Math.max(0, parseFloat(op.shot_ml) || 0), Math.max(0, Math.round(op.shot_price || 0)),
         String(op.cups !== undefined ? JSON.stringify(op.cups) : '[]'),
         stock, keg, barrels, barrelMl,
-        op.goods ? 1 : 0, String(op.unit || '').slice(0, 24), String(op.sub_unit || '').slice(0, 24));
+        op.goods ? 1 : 0, String(op.unit || '').slice(0, 24), String(op.sub_unit || '').slice(0, 24),
+        Math.max(0, Math.round(op.cost || 0)));
       break;
     }
     case 'delete_drink': {
@@ -437,6 +438,9 @@ async function buildStocktake(DB, barId, op, now) {
   const stmts = [];
   const items = {};
   let Tmin = 0, Tmax = 0, Tbook = 0;
+  // Profit on the consumed stock: the expected till band minus the buying cost
+  // of the bottles / packs / barrels that the count says were used.
+  let Pmin = 0, Pmax = 0;
   const setShelf = !!op.set_shelf;
   for (const d of drinks) {
     if (counts[d.id] == null) continue;
@@ -455,9 +459,13 @@ async function buildStocktake(DB, barId, op, now) {
     const band = serverBand(d, consumed);
     const ledger = (ledgerBy[d.id] || 0) - mark.money;
     Tmin += band.min; Tmax += band.max; Tbook += ledger;
+    const cost = Math.max(0, Math.round(+d.cost || 0));
+    const cogs = cost > 0 ? (keg ? cost * consumed / Math.max(1, +d.barrelMl || 50000) : cost * consumed) : 0;
+    if (cost > 0) { Pmin += band.min - cogs; Pmax += band.max - cogs; }
     items[d.id] = {
       count: cNow, consumed_bottles: keg ? 0 : Math.round(consumed * dp) / dp,
-      consumed_ml: keg ? consumed : 0, size, keg: keg ? 1 : 0, goods: goods ? 1 : 0, min: band.min, max: band.max, ledger, owner: mark.money,
+      consumed_ml: keg ? consumed : 0, size, keg: keg ? 1 : 0, goods: goods ? 1 : 0,
+      min: band.min, max: band.max, ledger, owner: mark.money, cogs, cost,
     };
     const nextOpen = keg ? cNow : goods ? cNow : Math.round(cNow);
     const nextMl = keg ? cNow : goods ? Math.round(cNow * size * 1000) / 1000 : Math.round(cNow * size);
@@ -468,7 +476,7 @@ async function buildStocktake(DB, barId, op, now) {
     stmts.push([`UPDATE drinks SET open = ?, stockMl = ?, barrels = ?${shelf} WHERE bar_id = ? AND id = ?`,
       [nextOpen, nextMl, nextBarrels, barId, d.id]]);
   }
-  const totals = { min: Tmin, max: Tmax, ledger: Tbook, from: since };
+  const totals = { min: Tmin, max: Tmax, ledger: Tbook, from: since, profit_min: Math.round(Pmin), profit_max: Math.round(Pmax) };
   stmts.push(['INSERT INTO stocktakes (id, bar_id, t, by_user, by_name, note, counts, totals, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
     [id, barId, t, byUser, byName, note, JSON.stringify(counts), JSON.stringify(totals), now]]);
   return { stmts };

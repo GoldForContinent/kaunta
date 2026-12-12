@@ -400,6 +400,7 @@ nav{
 .subrow{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);padding:7px 0;border-bottom:1px solid var(--line)}
 .subrow:last-child{border-bottom:none}
 .subrow b{color:var(--paper);font-weight:700}
+.profitbox{margin-top:8px;padding:8px 10px;border:1px solid rgba(233,185,92,.22);border-radius:12px;background:rgba(233,185,92,.06)}
 .err{color:var(--ember);font-size:12px;font-weight:700;margin-top:8px;display:none}
 .ovset{width:100%;text-align:left;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);color:var(--dim)}
 .ovset input{width:100%;margin-top:6px}
@@ -952,6 +953,8 @@ function normDB(){
     if(d.divisible===undefined) d.divisible=(d.quarter>0||d.half>0)?1:0;
     if(d.shot_ml===undefined) d.shot_ml=0;
     if(d.shot_price===undefined) d.shot_price=0;
+    if(d.cost===undefined) d.cost=0;
+    d.cost=Math.max(0,Math.round(Number(d.cost)||0));
     if(d.goods===undefined) d.goods=0;
     if(d.unit===undefined) d.unit='';
     if(d.sub_unit===undefined) d.sub_unit='';
@@ -1114,7 +1117,8 @@ function applyRemote(type,p){
           shot_ml:Number(p.shot_ml)||0,shot_price:Math.round(p.shot_price)||0,
           stockMl:stock,keg:keg?1:0,cups,legacyKegUnits:keg&&!explicit?1:0,
           goods:p.goods?1:0,unit:p.unit||'',sub_unit:p.sub_unit||'',
-          barrels:Math.max(0,Math.round(Number(p.barrels)||0)),barrelMl:Math.max(1,Math.round(Number(p.barrelMl)||50000))});
+          barrels:Math.max(0,Math.round(Number(p.barrels)||0)),barrelMl:Math.max(1,Math.round(Number(p.barrelMl)||50000)),
+          cost:Math.max(0,Math.round(Number(p.cost)||0))});
       }
       break;
     }
@@ -2243,6 +2247,108 @@ function drinkPrice(d,size){
   if(size==='shot') return Number(d.shot_price)||0;
   return Number(d[size])||0;
 }
+/* ---- Profit math --------------------------------------------------------
+   drinks.cost is the buying price for ONE stock unit:
+     ordinary bottle -> one bottle (size ml)
+     keg             -> one full barrel (barrelMl)
+     goods           -> one pack (size = units per pack)
+   Selling prices stay per serving (full / half / quarter / shot / cup /
+   unit / sub-unit), so profit is computed serving by serving. */
+function isOwnerUser(){ return !!(typeof PROFILE!=='undefined' && PROFILE && PROFILE.role==='owner'); }
+function costUnitName(d){ return isKeg(d)?'barrel':(isGoods(d)?unitName(d):'bottle'); }
+function costPerUnit(d){ return Math.max(0,Math.round(Number(d&&d.cost)||0)); }
+function hasCost(d){ return costPerUnit(d)>0; }
+function costOfServing(d,size){
+  const c=costPerUnit(d); if(!c) return 0;
+  if(size&&size.startsWith('cup')){
+    const cup=cupsOf(d)[parseInt(size.slice(3),10)];
+    return cup?c*(Number(cup.ml)||0)/Math.max(1,Number(d.barrelMl)||50000):0;
+  }
+  if(isGoods(d)){
+    if(size==='unit') return c;
+    if(size==='sub') return c*(Number(d.shot_ml)||1)/Math.max(1,Ml(d));
+    return 0;
+  }
+  if(isKeg(d)) return size==='barrel'?c:0;
+  if(size==='full') return c;
+  if(size==='half') return c*.5;
+  if(size==='quarter') return c*.25;
+  if(size==='shot') return c*(Number(d.shot_ml)||0)/Math.max(1,Ml(d));
+  return 0;
+}
+function marginPct(profit,revenue){ return revenue>0?Math.round((profit/revenue)*100):0; }
+function primaryPriceKey(d){
+  if(isKeg(d)) return null;
+  const hasShots=(+d.shot_ml||0)>0&&(+d.shot_price||0)>0;
+  if(hasShots&&!+d.divisible&&!+d.full) return 'shot_price';
+  return 'full';
+}
+function primaryPriceLabel(d){
+  if(isKeg(d)) return '';
+  if(isGoods(d)) return 'per '+unitName(d);
+  if(primaryPriceKey(d)==='shot_price') return 'per shot';
+  return 'per bottle';
+}
+function servingOptions(d){
+  const out=[];
+  if(isKeg(d)){
+    cupsOf(d).forEach((c,i)=>{ if((+c.price||0)>0) out.push({key:'cup'+i,label:(c.label||('Cup '+(i+1)))+' · '+(+c.ml||0)+'ml',price:+c.price||0}); });
+  } else if(isGoods(d)){
+    if(+d.full>0) out.push({key:'unit',label:'per '+unitName(d),price:+d.full});
+    if(goodsHasSub(d)) out.push({key:'sub',label:'per '+subName(d),price:+d.shot_price});
+  } else {
+    const hasShots=(+d.shot_ml||0)>0&&(+d.shot_price||0)>0;
+    if((!hasShots||+d.divisible)&&+d.full>0) out.push({key:'full',label:'Full bottle',price:+d.full});
+    if(+d.divisible){
+      if(+d.half>0) out.push({key:'half',label:'Half',price:+d.half});
+      if(+d.quarter>0) out.push({key:'quarter',label:'Quarter',price:+d.quarter});
+    }
+    if(hasShots) out.push({key:'shot',label:'Shot · '+(+d.shot_ml)+'ml',price:+d.shot_price});
+  }
+  return out;
+}
+function unitRevenueRates(d){
+  if(isKeg(d)){
+    const bm=Math.max(1,Number(d.barrelMl)||50000);
+    return cupRates(d).map(r=>r*bm);
+  }
+  return isGoods(d)?goodsRates(d):bottleRates(d);
+}
+function unitProfitBand(d){
+  const c=costPerUnit(d); if(!c) return null;
+  const rates=unitRevenueRates(d); if(!rates.length) return null;
+  const revMin=Math.min(...rates), revMax=Math.max(...rates);
+  return { cost:c, revMin:Math.round(revMin), revMax:Math.round(revMax),
+    min:Math.round(revMin-c), max:Math.round(revMax-c) };
+}
+function stockUnitsOnHand(d){
+  const left=Math.max(0,Number(roundLeft(d))||0);
+  if(isKeg(d)) return left/Math.max(1,Number(d.barrelMl)||50000);
+  return left/Math.max(1,Ml(d));
+}
+function stockProfitBand(d){
+  const c=costPerUnit(d); if(!c) return null;
+  const units=stockUnitsOnHand(d); if(units<=0) return null;
+  const rates=unitRevenueRates(d); if(!rates.length) return null;
+  const revMin=units*Math.min(...rates), revMax=units*Math.max(...rates);
+  return { cost:Math.round(units*c), revMin:Math.round(revMin), revMax:Math.round(revMax),
+    min:Math.round(revMin-units*c), max:Math.round(revMax-units*c) };
+}
+function profitBreakdownHtml(d){
+  if(!hasCost(d)) return '<div class="mini" style="color:var(--gold);margin-top:6px">Add the buying price to see expected profit.</div>';
+  const unit=costUnitName(d);
+  const opts=servingOptions(d);
+  const band=unitProfitBand(d);
+  const stock=stockProfitBand(d);
+  if(!opts.length&&!band&&!stock) return '<div class="mini" style="color:var(--gold);margin-top:6px">Add a selling price to see expected profit.</div>';
+  const rows=opts.map(o=>{
+    const profit=o.price-costOfServing(d,o.key);
+    return '<div class="subrow" style="border:none;padding:2px 0"><span>'+esc(o.label)+' · '+kes(o.price)+'</span><b style="color:'+(profit>=0?'var(--mpesa)':'var(--ember)')+'">'+(profit>=0?'+':'')+kes(Math.round(profit))+' <span style="color:var(--dim);font-size:10px">'+marginPct(profit,o.price)+'%</span></b></div>';
+  }).join('');
+  const bandLine=band?'<div class="subrow" style="border-top:1px solid var(--line2);margin-top:4px;padding-top:6px"><span>Profit per '+esc(unit)+'</span><b style="color:'+(band.max>=0?'var(--mpesa)':'var(--ember)')+'">'+kes(band.min)+' – '+kes(band.max)+'</b></div>':'';
+  const stockLine=stock?'<div class="subrow" style="border:none;padding:2px 0"><span>Profit on stock now ('+stockUnitsOnHand(d).toFixed(1)+' '+esc(unit)+'s)</span><b style="color:'+(stock.max>=0?'var(--mpesa)':'var(--ember)')+'">'+kes(stock.min)+' – '+kes(stock.max)+'</b></div>':'';
+  return '<div class="profitbox">'+rows+bandLine+stockLine+'</div>';
+}
 function sizeLabel(d,size){
   if(size&&size.startsWith('cup')){ const cup=cupsOf(d)[parseInt(size.slice(3))]; if(cup) return cup.label; }
   if(isGoods(d)){
@@ -2288,6 +2394,7 @@ function setStockCat(cat){
 }
 document.querySelectorAll('#stockCat .chip').forEach(c=>{ c.onclick=()=>setStockCat(c.dataset.cat); });
 function renderStock(){
+  const showProfit=isOwnerUser();
   const todayRest=d=>(DB.restocks||[]).filter(r=>r.drink===d.id && todayStr(new Date(r.t))===todayStr()).reduce((a,r)=>a+Number(r.qty||0),0);
   document.querySelectorAll('#stockCat .chip').forEach(c=>c.classList.toggle('sel',c.dataset.cat===STOCK_CAT));
   const addBtn=document.getElementById('addStockBtn');
@@ -2337,6 +2444,10 @@ function renderStock(){
       <input type="number" value="${d.shot_price}" onchange="setPrice('${d.id}','shot_price',this.value)" style="padding:11px 12px">
       <div class="mini" style="margin-top:4px">${Math.max(1,Math.round(Ml(d)/Math.max(1,d.shot_ml)))} ${esc(sub)} per ${esc(unit)} · use Goods options to change</div></div>`:'');
     const priceControl=keg?'':(goods?goodsBlock:(shotsOnly?shotBlock:(hasShots?divBlock+shotBlock:(d.divisible?divBlock:fullBlock))));
+    const unitLabel=costUnitName(d);
+    const costBlock=showProfit?`<div><label class="lbl">Buying price per ${esc(unitLabel)} (KES)</label>
+      <input type="number" min="0" value="${+d.cost||0}" onchange="setCost('${d.id}',this.value)" style="padding:11px 12px">
+      <div class="mini" style="margin-top:4px">What you paid for one ${esc(unitLabel)}. Used for profit estimates.</div></div>`:'';
     const stockControl=keg?`
       <div>
         <label class="lbl">Ml left in active barrel</label>
@@ -2365,14 +2476,14 @@ function renderStock(){
           <button class="btn small ghost" onclick="setBarrelMl('${d.id}')" style="flex:none">Set</button>
         </div>
       </div>
-      <div><label class="lbl">Cup prices</label><div class="mini" style="margin-top:0">${cupRows}</div></div>`
+      <div><label class="lbl">Cup prices</label><div class="mini" style="margin-top:0">${cupRows}</div></div>${costBlock}`
     :`
       <div><label class="lbl">On hand now · ${goods?esc(unit):'bottles'}</label>
         <div class="stepper">
           <button onclick="adjustStock('${d.id}',-1)">−</button><span id="op-${d.id}">${goods?(Math.round((roundLeft(d)||0)/Ml(d)*1000)/1000):Math.max(0,Math.round((roundLeft(d)||0)/Math.max(1,Ml(d))))}</span><button onclick="adjustStock('${d.id}',1)">+</button>
         </div>
       </div>
-      ${priceControl}`;
+      ${priceControl}${costBlock}`;
     const shelfLine=keg
       ? `Active: <b>${active} ml</b>${d.barrels?' · <b>'+d.barrels+'</b> full barrels ('+kes(d.barrels*b)+' worth)':''} · total <b>${left} ml</b> · sold today <b>${sold} ml</b>${rest?' · received <b>+'+rest+' ml</b>':''}`
       : goods
@@ -2387,6 +2498,7 @@ function renderStock(){
         <div style="margin-top:3px">Stock value if sold: <b class="money" style="font-style:normal;font-size:12px">KES ${stockBand.min} – ${stockBand.max}</b></div>
         <div style="color:var(--dim);margin-top:2px">${keg?'cup prices per ml · all ml on hand':goods?(hasSub?`${esc(unit)} / ${esc(sub)} price · all units on hand`:`${esc(unit)} price · all units on hand`):shotsOnly?'shots per bottle · all bottles on shelf':d.divisible?'full / half / quarter / shots · all bottles on shelf':'full bottle only · all bottles on shelf'}</div>
       </div>
+      ${showProfit?profitBreakdownHtml(d):''}
       <div style="display:flex;gap:8px;margin-top:10px">
         <button class="btn small ghost" style="flex:1" onclick="addToTake('${d.id}')">+ Count ${keg?'barrel':(goods?unit:'shelf')}</button>
         <button class="btn small ghost" style="flex:1" onclick="openRestock('${d.id}')">+ Received ${keg?'ml':(goods?unit:'stock')}</button>
@@ -2531,6 +2643,7 @@ function openTake(focusId){
         <input type="number" min="0" step="${keg?'10':(goods?Math.min(0.25,1/Math.max(1,Ml(d))):'0.25')}" value="${TAKE[d.id]}" id="tk-${d.id}" style="flex:1;margin:0" oninput="bandOne('${d.id}')">
       </div>
       <div class="mini" id="bandm-${d.id}" style="margin-top:4px"></div>
+      ${isOwnerUser()?'<div class="mini" id="tm-'+d.id+'" style="margin-top:2px"></div>':''}
     </div>`;
   }).join('');
   openSheet(`
@@ -2539,6 +2652,7 @@ function openTake(focusId){
     <div id="takeRows">${rows}</div>
     <div class="subrow" style="border:none;padding:12px 0 4px"><span>Expected for consumed stock</span><b class="money" id="takeExpected">KES 0 – 0</b></div>
     <div class="subrow" style="border:none;padding:4px 0"><span>Ledger since last take</span><b id="takeLedger">KES 0</b></div>
+    <div class="subrow" style="border:none;padding:4px 0" id="takeProfitRow"><span>Expected profit on consumed stock</span><b class="money" id="takeProfit">KES 0 – 0</b></div>
     <label class="row" style="align-items:center;gap:10px;margin:10px 0 0;cursor:pointer;border:none;padding:0">
       <input type="checkbox" id="tkSetShelf" checked style="width:auto;margin:0;flex:none">
       <span class="mini" style="margin:0">Start fresh from this count — locks the shelf to these amounts and resets today's poured total.</span>
@@ -2566,10 +2680,19 @@ function bandOne(id){
   const ledger=DB.sales.filter(s=>s.drink===id && s.t>(since||0)).reduce((a,s)=>a+s.price,0)-own.money;
   const b=document.getElementById('ban-'+id); if(b) b.textContent='KES '+band.min+' – '+band.max;
   const m=document.getElementById('bandm-'+id); if(m) m.innerHTML='consumed <b>'+consumed.toFixed(keg?0:1)+' '+(keg?'ml':(isGoods(d)?esc(unitName(d)):'bottles'))+'</b> · ledger <b>'+kes(ledger)+'</b>';
+  const tm=document.getElementById('tm-'+id);
+  if(tm){
+    const cost=Math.max(0,+d.cost||0);
+    if(cost>0){
+      const cogs=keg?cost*consumed/Math.max(1,Number(d.barrelMl)||50000):cost*consumed;
+      const pMin=Math.round(band.min-cogs), pMax=Math.round(band.max-cogs);
+      tm.innerHTML='profit <b style="color:'+(pMax>=0?'var(--mpesa)':'var(--ember)')+'">'+kes(pMin)+' – '+kes(pMax)+'</b> after '+kes(Math.round(cogs))+' stock cost';
+    } else tm.innerHTML='<span style="color:var(--gold)">add a buying price to see profit</span>';
+  }
   computeTakeTotals();
 }
 function computeTakeTotals(){
-  let Tmin=0,Tmax=0,Tbook=0;
+  let Tmin=0,Tmax=0,Tbook=0,Tpmin=0,Tpmax=0,costed=0;
   DB.drinks.forEach(d=>{
     if(TAKE[d.id]==null) return;
     const {base,restC,since}=takeBase(d.id);
@@ -2577,10 +2700,21 @@ function computeTakeTotals(){
     const units=Math.max(0, base+restC-TAKE[d.id]-(isKeg(d)?own.units:own.units/Math.max(1,Ml(d))));
     const band=drinkBand(d,units);
     Tmin+=band.min; Tmax+=band.max;
+    const cost=Math.max(0,+d.cost||0);
+    if(cost>0){
+      const cogs=isKeg(d)?cost*units/Math.max(1,Number(d.barrelMl)||50000):cost*units;
+      Tpmin+=band.min-cogs; Tpmax+=band.max-cogs; costed++;
+    }
     Tbook+=DB.sales.filter(s=>s.drink===d.id && s.t>(since||0)).reduce((a,s)=>a+s.price,0)-own.money;
   });
   const e=document.getElementById('takeExpected'); if(e) e.textContent='KES '+Tmin.toLocaleString('en-KE')+' – '+Tmax.toLocaleString('en-KE');
   const l=document.getElementById('takeLedger'); if(l) l.textContent=kes(Tbook);
+  const pr=document.getElementById('takeProfitRow'), p=document.getElementById('takeProfit');
+  if(pr&&p){
+    pr.style.display=costed?'':'none';
+    p.textContent='KES '+Math.round(Tpmin).toLocaleString('en-KE')+' – '+Math.round(Tpmax).toLocaleString('en-KE');
+    p.style.color=Tpmax>=0?'var(--mpesa)':'var(--ember)';
+  }
 }
 function renderTakeHist(){
   const el=document.getElementById('takeHist'); if(!el) return;
@@ -2588,7 +2722,8 @@ function renderTakeHist(){
   el.innerHTML = list.length? list.map(st=>{
     const t=st.totals||{};
     const when=new Date(st.t).toLocaleString('en-KE',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
-    return `<div class="row" style="padding:6px 0"><div class="l"><b>${when}</b><span>${esc(st.note||'stock-take')}</span></div><div class="r"><b class="money" style="font-size:13px">KES ${Math.round(t.min||0)} – ${Math.round(t.max||0)}</b><br><span class="mini" style="margin:0">ledger ${kes(t.ledger||0)}</span></div></div>`;
+    const pf=(t.profit_min!=null||t.profit_max!=null)?` · profit ${kes(Math.round(t.profit_min||0))} – ${kes(Math.round(t.profit_max||0))}`:'';
+    return `<div class="row" style="padding:6px 0"><div class="l"><b>${when}</b><span>${esc(st.note||'stock-take')}</span></div><div class="r"><b class="money" style="font-size:13px">KES ${Math.round(t.min||0)} – ${Math.round(t.max||0)}</b><br><span class="mini" style="margin:0">ledger ${kes(t.ledger||0)}${pf}</span></div></div>`;
   }).join('') : `<p class="mini" style="margin-top:4px">No stock-takes yet — this becomes your first record.</p>`;
 }
 function saveTake(){
@@ -2597,7 +2732,7 @@ function saveTake(){
   const st=curStaff(), rid=oid(), t=Date.now();
   // Value the consumption window before replacing the shelf baseline.
   const counts={}; DB.drinks.forEach(d=>{ if(TAKE[d.id]!=null) counts[d.id]=isKeg(d)?Math.max(0,Math.round(TAKE[d.id])):Math.max(0,Math.round(TAKE[d.id]*(isGoods(d)?1000:100))/(isGoods(d)?1000:100)); });
-  let a=0,b=0,c=0;
+  let a=0,b=0,c=0,pa=0,pb=0;
   DB.drinks.forEach(d=>{
     if(TAKE[d.id]==null) return;
     const {base,restC,since}=takeBase(d.id);
@@ -2605,9 +2740,11 @@ function saveTake(){
     const units=Math.max(0, base+restC-TAKE[d.id]-(isKeg(d)?own.units:own.units/Math.max(1,Ml(d))));
     const band=drinkBand(d,units);
     a+=band.min; b+=band.max;
+    const cost=Math.max(0,+d.cost||0);
+    if(cost>0){ const cogs=isKeg(d)?cost*units/Math.max(1,Number(d.barrelMl)||50000):cost*units; pa+=band.min-cogs; pb+=band.max-cogs; }
     c+=DB.sales.filter(s=>s.drink===d.id && s.t>(since||0)).reduce((x,s)=>x+s.price,0)-own.money;
   });
-  const totals={min:Math.round(a),max:Math.round(b),ledger:c, from:takeSince(), note};
+  const totals={min:Math.round(a),max:Math.round(b),ledger:c, from:takeSince(), note, profit_min:Math.round(pa), profit_max:Math.round(pb)};
   DB.drinks.forEach(d=>{
     if(TAKE[d.id]==null) return;
     const keg=isKeg(d);
@@ -2627,15 +2764,53 @@ function saveTake(){
 }
 function addToTake(id){ openTake(id); }
 function openRestock(id){
-  const d=DB.drinks.find(x=>x.id===id); const keg=isKeg(d), goods=isGoods(d), unit=unitName(d);
+  const d=DB.drinks.find(x=>x.id===id); if(!d) return;
+  const keg=isKeg(d), goods=isGoods(d), unit=unitName(d);
   const step=keg?'10':(goods?Math.min(1,1/Math.max(1,Ml(d))):'1');
+  const showProfit=isOwnerUser(), unitLabel=costUnitName(d), pk=primaryPriceKey(d);
+  const cupList=keg?(cupsOf(d).length?cupsOf(d).map(c=>esc(c.label)+' '+kes(c.price)).join(' · '):'add cup prices first'):'';
   openSheet(`
     <h3 class="serif">Received stock · ${esc(d.name)}</h3>
     <p style="color:var(--dim);font-size:12.5px;margin-bottom:16px">Tell Kaunta how much you just received — ${keg?'ml poured into the barrel':(goods?esc(unit)+' received (0.05 = 1 stick for a 20 pack)':'bottles on the shelf')}. Expected stock and expected money recalculate automatically.</p>
     <label class="lbl">${keg?'Ml received':(goods?esc(unit)+' received':'Bottles received')}</label>
-    <input id="rsQty" type="number" value="${keg?'1000':'1'}" min="${keg?'0':(goods?'0':'1')}" step="${step}">
+    <input id="rsQty" type="number" value="${keg?'1000':'1'}" min="${keg?'0':(goods?'0':'1')}" step="${step}" oninput="previewRestockProfit('${id}')">
+    ${showProfit?`
+      <div class="rowflex" style="margin-top:6px">
+        <div><label class="lbl">Buying price / ${esc(unitLabel)} (KES)</label>
+          <input id="rsCost" type="number" min="0" step="1" value="${costPerUnit(d)}" oninput="previewRestockProfit('${id}')"></div>
+        ${pk?`<div><label class="lbl">Selling price ${esc(primaryPriceLabel(d))} (KES)</label>
+          <input id="rsSell" type="number" min="0" step="1" value="${+d[pk]||0}" oninput="previewRestockProfit('${id}')"></div>`:''}
+      </div>
+      <div class="mini" style="margin-top:4px">${keg?'Profit per barrel uses your cup prices: '+cupList+'.':'Update the buying or selling price here and every till follows.'}</div>
+      <div id="rsProfit"></div>
+    `:''}
     <button class="btn primary" onclick="doRestock('${id}')">Log received stock</button>
   `);
+  if(showProfit) previewRestockProfit(id);
+}
+function previewRestockProfit(id){
+  const d=DB.drinks.find(x=>x.id===id); if(!d) return;
+  const el=document.getElementById('rsProfit'); if(!el) return;
+  const qtyEl=document.getElementById('rsQty'), costEl=document.getElementById('rsCost'), sellEl=document.getElementById('rsSell');
+  const qty=Math.max(0,Number(qtyEl?qtyEl.value:0)||0);
+  const cost=costEl?Math.max(0,Math.round(parseFloat(costEl.value)||0)):costPerUnit(d);
+  const pk=primaryPriceKey(d);
+  // Preview the buying cost and selling price exactly as typed, without saving.
+  const dd=Object.assign({},d,{cost});
+  if(sellEl&&pk) dd[pk]=Math.max(0,Math.round(parseFloat(sellEl.value)||0));
+  const unit=costUnitName(dd);
+  const band=unitProfitBand(dd);
+  if(!band){ el.innerHTML='<div class="mini" style="color:var(--gold)">Set at least one selling price to see expected profit.</div>'; return; }
+  const fmt=v=>(v>=0?'+':'')+kes(v);
+  const keg=isKeg(dd);
+  let html='<div class="subrow" style="border:none;padding:2px 0"><span>Profit per '+esc(unit)+'</span><b style="color:'+(band.max>=0?'var(--mpesa)':'var(--ember)')+'">'+fmt(band.min)+' – '+fmt(band.max)+'</b></div>';
+  if(qty){
+    const units=keg?qty/Math.max(1,Number(dd.barrelMl)||50000):qty;
+    const what=keg?qty.toLocaleString('en-KE')+' ml received':qty+' '+esc(unit)+(qty===1?'':'s')+' received';
+    html+='<div class="subrow" style="border:none;padding:2px 0"><span>Expected profit on '+what+'</span><b>'+kes(Math.round(band.min*units))+' – '+kes(Math.round(band.max*units))+'</b></div>';
+  }
+  if(keg) html+='<div class="mini" style="margin-top:2px">Based on cup prices · buying '+kes(cost)+' per '+Math.max(1,Number(dd.barrelMl)||50000).toLocaleString('en-KE')+' ml barrel.</div>';
+  el.innerHTML=html;
 }
 function doRestock(id){
   const d=DB.drinks.find(x=>x.id===id); if(!d) return;
@@ -2643,6 +2818,17 @@ function doRestock(id){
   const raw=Number(document.getElementById('rsQty').value);
   if(!raw || raw<=0) return toast('Enter an amount to receive');
   const q=keg?Math.max(0,Math.round(raw)):goods?Math.max(0.001,Math.round(raw*1000)/1000):Math.max(1,Math.round(raw));
+  // Buying price and selling price can be corrected while receiving stock.
+  const costEl=document.getElementById('rsCost'), sellEl=document.getElementById('rsSell');
+  if(costEl){
+    const c=Math.max(0,Math.round(parseFloat(costEl.value)||0));
+    if(c!==costPerUnit(d)){ d.cost=c; enqueue('set_price',{drink:id,k:'cost',v:c}); }
+  }
+  if(sellEl){
+    const k=primaryPriceKey(d);
+    const v=Math.max(0,Math.round(parseFloat(sellEl.value)||0));
+    if(k&&v!==(+d[k]||0)){ d[k]=v; enqueue('set_price',{drink:id,k,v}); }
+  }
   const t=Date.now();
   if(keg){ d.stockMl=(Number(d.stockMl)||0)+q; }
   else { d.stockMl=(roundLeft(d)||0)+q*Ml(d); }
@@ -2930,6 +3116,38 @@ function setPrice(id,k,v){
   d[k]=Math.max(0,Math.round(parseFloat(v)||0));
   save(); enqueue('set_price',{drink:id,k,v:d[k]}); renderStock(); renderSell(); renderDash();
 }
+function setCost(id,v){
+  const d=DB.drinks.find(x=>x.id===id); if(!d) return;
+  if(!isOwnerUser()) return toast('Only the owner can set buying prices');
+  d.cost=Math.max(0,Math.round(parseFloat(v)||0));
+  save(); enqueue('set_price',{drink:id,k:'cost',v:d.cost}); renderStock(); renderSell(); renderDash();
+  toast(d.name+' — buying price '+kes(d.cost)+' per '+costUnitName(d));
+}
+function previewNewProfit(){
+  const el=document.getElementById('ndProfit'); if(!el) return;
+  const chip=document.querySelector('#sellMode .chip.sel'); if(!chip) return;
+  const m=chip.dataset.m, goods=m==='goods', keg=m==='cups';
+  const num=id=>{ const e=document.getElementById(id); return e?Math.max(0,parseFloat(e.value)||0):0; };
+  const cost=Math.round(num('ndCost'));
+  if(!cost){ el.innerHTML=''; return; }
+  const size=goods?Math.max(1,Math.round(num('ndSize')||1)):Math.max(50,num('ndSize')||250);
+  const full=goods?num('ndFull'):(m==='shots'?0:num('ndFull'));
+  const half=(m==='div'||m==='both')?num('ndHalf'):0;
+  const quarter=(m==='div'||m==='both')?num('ndQ'):0;
+  const subSize=goods?Math.max(1,Math.round(num('ndSubMl')||1)):0;
+  const subPrice=goods?num('ndSubPrice'):0;
+  const cups=keg?(window._ndCups||[]):[];
+  const shotMl=goods?(subPrice>0?subSize:0):((m==='shots'||m==='both')?num('ndShotMl'):0);
+  const shotPrice=goods?subPrice:((m==='shots'||m==='both')?num('ndShotPr'):0);
+  const barrelMl=keg?(num('ndMlAvail')>0?num('ndMlAvail'):50000):50000;
+  const d={size,full,half,quarter,divisible:(m==='div'||m==='both'||keg)?1:0,
+    shot_ml:shotMl,shot_price:shotPrice,keg:keg?1:0,goods:goods?1:0,cups,
+    unit:(document.getElementById('ndUnit')||{}).value||'piece',
+    sub_unit:(document.getElementById('ndSubUnit')||{}).value||'piece',
+    barrelMl,cost,open:0,stockMl:0};
+  if(keg&&!cups.length){ el.innerHTML='<span style="color:var(--gold)">Add cup prices below to see profit.</span>'; return; }
+  el.innerHTML=profitBreakdownHtml(d);
+}
 function openAddDrink(pref){
   window._ndCups=[];
   openSheet(`
@@ -2937,7 +3155,10 @@ function openAddDrink(pref){
     <label class="lbl">Name</label><input id="ndName" placeholder="e.g. Senator Keg">
     <label class="lbl" id="ndSizeLbl">Bottle size (ml)</label><input id="ndSize" type="number" value="500" placeholder="500">
     <label class="lbl" id="ndMlLbl" style="display:none">Ml available now</label><input id="ndMlAvail" type="number" placeholder="ml in container" style="display:none">
-    <label class="lbl" id="ndFullLbl">Price · Full bottle (KES)</label><input id="ndFull" type="number" placeholder="e.g. 180">
+    <label class="lbl" id="ndFullLbl">Price · Full bottle (KES)</label><input id="ndFull" type="number" placeholder="e.g. 180" oninput="previewNewProfit()">
+    ${isOwnerUser()?`<label class="lbl" id="ndCostLbl">Buying price per bottle (KES)</label>
+    <input id="ndCost" type="number" placeholder="e.g. 130" oninput="previewNewProfit()">
+    <div id="ndProfit" class="mini" style="margin-top:4px"></div>`:''}
 
     <label class="lbl">How is it sold?</label>
     <div class="seg" id="sellMode">
@@ -2952,16 +3173,16 @@ function openAddDrink(pref){
     <div id="ndDivWrap" class="hidden">
       <div class="ctlbl">Divided prices (KES)</div>
       <div class="rowflex" style="margin-bottom:6px">
-        <input id="ndHalf" type="number" placeholder="Half">
-        <input id="ndQ" type="number" placeholder="Quarter">
+        <input id="ndHalf" type="number" placeholder="Half" oninput="previewNewProfit()">
+        <input id="ndQ" type="number" placeholder="Quarter" oninput="previewNewProfit()">
       </div>
     </div>
 
     <div id="ndShotWrap" class="hidden">
       <div class="ctlbl">Shot calibration</div>
       <div class="rowflex" style="margin-bottom:6px">
-        <input id="ndShotMl" type="number" placeholder="Shot size (ml)">
-        <input id="ndShotPr" type="number" placeholder="Price per shot">
+        <input id="ndShotMl" type="number" placeholder="Shot size (ml)" oninput="previewNewProfit()">
+        <input id="ndShotPr" type="number" placeholder="Price per shot" oninput="previewNewProfit()">
       </div>
       <p class="mini" style="margin-top:0">Shots earn more per bottle than selling whole.</p>
     </div>
@@ -2981,12 +3202,12 @@ function openAddDrink(pref){
     <div id="ndGoodsWrap" class="hidden">
       <div class="ctlbl">Goods details</div>
       <div class="rowflex" style="margin-bottom:6px">
-        <input id="ndUnit" type="text" placeholder="Unit (piece / pack / plate / kg)" value="piece" style="flex:2">
+        <input id="ndUnit" type="text" placeholder="Unit (piece / pack / plate / kg)" value="piece" style="flex:2" oninput="previewNewProfit()">
       </div>
       <div class="rowflex" style="margin-bottom:6px">
-        <input id="ndSubUnit" type="text" placeholder="Sub-unit (stick / 250g plate)" value="stick" style="flex:2">
-        <input id="ndSubMl" type="number" placeholder="Units per sub" value="1" style="flex:1">
-        <input id="ndSubPrice" type="number" placeholder="Sub price" style="flex:1">
+        <input id="ndSubUnit" type="text" placeholder="Sub-unit (stick / 250g plate)" value="stick" style="flex:2" oninput="previewNewProfit()">
+        <input id="ndSubMl" type="number" placeholder="Units per sub" value="1" style="flex:1" oninput="previewNewProfit()">
+        <input id="ndSubPrice" type="number" placeholder="Sub price" style="flex:1" oninput="previewNewProfit()">
       </div>
       <p class="mini" style="margin-top:0">Use the “Units per pack” field above. Njugu, matches, lighters, plates: 1. Cigarettes: 20, pack, stick, 1, stick price. Nyama choma: 1000, kg, 250g plate, 250, plate price.</p>
     </div>
@@ -3012,6 +3233,9 @@ function openAddDrink(pref){
     document.getElementById('ndShotWrap').classList.toggle('hidden', m!=='shots' && m!=='both');
     document.getElementById('ndCupsWrap').classList.toggle('hidden', m!=='cups');
     document.getElementById('ndGoodsWrap').classList.toggle('hidden', !goodsMode);
+    const costLbl=document.getElementById('ndCostLbl');
+    if(costLbl) costLbl.textContent=cupsMode?'Buying price per full barrel (KES)':goodsMode?'Buying price per pack / piece (KES)':'Buying price per bottle (KES)';
+    previewNewProfit();
   };
   document.querySelectorAll('#sellMode .chip').forEach(c=>{ c.onclick=()=>applyMode(c.dataset.m); });
   applyMode(pref==='goods'?'goods':'full');
@@ -3024,9 +3248,9 @@ function addCupRow(){
   if(!label||!ml||!price) return toast('Fill label, ml and price');
   window._ndCups.push({label,ml,price});
   document.getElementById('cupLabel').value=''; document.getElementById('cupMl').value=''; document.getElementById('cupPrice').value='';
-  renderCupList();
+  renderCupList(); previewNewProfit();
 }
-function removeCup(i){ window._ndCups.splice(i,1); renderCupList(); }
+function removeCup(i){ window._ndCups.splice(i,1); renderCupList(); previewNewProfit(); }
 function renderCupList(){
   const el=document.getElementById('cupList'); if(!el) return;
   el.innerHTML=(window._ndCups||[]).map((c,i)=>`<div style="padding:6px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center">
@@ -3072,11 +3296,16 @@ function addDrink(){
   if((mode==='shots'||mode==='both')&&(!shotMl||!shotPrice)) return toast('Enter shot size and price per shot');
   const keg=mode==='cups'?1:0;
   const divisible=(mode==='div'||mode==='both'||mode==='cups')?1:0;
+  // Buying price: per bottle / pack / full barrel. Staff cannot set it.
+  const cost=isOwnerUser()?Math.max(0,Math.round(parseFloat((document.getElementById('ndCost')||{}).value)||0)):0;
+  // For a keg, the barrel size is the volume received now (default 50L), so the
+  // buying price entered really is the cost of that full barrel.
+  const barrelMl=keg?(stockMl>0?stockMl:50000):50000;
   const dd={id,name:n,size,full,half,quarter,open:keg?stockMl:0,soldMl:0,divisible,shot_ml:shotMl,shot_price:shotPrice,stockMl,keg,cups,
-    goods:goods?1:0,unit,sub_unit:subUnit,barrels:0,barrelMl:50000};
+    goods:goods?1:0,unit,sub_unit:subUnit,barrels:0,barrelMl,cost};
   DB.drinks.push(dd);
   save(); enqueue('add_drink',{id,name:n,size,full,half,quarter,divisible,shot_ml:shotMl,shot_price:shotPrice,cups,stockMl,open:dd.open,keg,
-    goods:dd.goods,unit:dd.unit,sub_unit:dd.sub_unit,barrels:dd.barrels,barrelMl:dd.barrelMl});
+    goods:dd.goods,unit:dd.unit,sub_unit:dd.sub_unit,barrels:dd.barrels,barrelMl:dd.barrelMl,cost});
   closeSheet(); toast(n+' added'); renderStock(); renderSell();
 }
 function newDay(){
@@ -3598,16 +3827,26 @@ maybeShowInstall();
   function renderPrices(d){
     const el=oE('prices'); if(!el) return;
     if(!d.drinks||!d.drinks.length){ el.innerHTML='<div class="empty">No prices to edit yet.</div>'; return; }
-    el.innerHTML='<div class="subrow" style="border:none;font-size:11px;color:var(--dim);padding-bottom:6px"><span>Selling price / buying cost</span><span></span></div>'+d.drinks.map(x=>'<div class="row"><div class="l"><b>'+esc(x.name)+'</b><span>'+(isGoods(x)?esc(unitName(x)):(isKeg(x)?'per cup / barrel cost':'per bottle'))+'</span></div>'+
-      '<div class="r" style="display:flex;gap:6px;align-items:center"><label style="font-size:10px;color:var(--dim)">Sell</label><input type="number" min="0" step="1" value="'+(+x.full||0)+'" id="o-price-'+x.id+'" style="width:72px;text-align:center;padding:7px;margin:0">'+
+    el.innerHTML='<div class="subrow" style="border:none;font-size:11px;color:var(--dim);padding-bottom:6px"><span>Selling price / buying cost</span><span></span></div>'+d.drinks.map(x=>{
+      const pk=primaryPriceKey(x);
+      const sellLbl=x.keg?'cup ml':(pk==='shot_price'?'Shot':(isGoods(x)?unitName(x):'Bottle'));
+      const sellVal=pk?(+x[pk]||0):0;
+      return '<div class="row"><div class="l"><b>'+esc(x.name)+'</b><span>sell per '+esc(sellLbl)+' · cost per '+esc(costUnitName(x))+'</span></div>'+
+      '<div class="r" style="display:flex;gap:6px;align-items:center">'+(x.keg?'<span class="mini" style="margin:0">cup prices</span>':'<label style="font-size:10px;color:var(--dim)">Sell</label><input type="number" min="0" step="1" value="'+sellVal+'" id="o-price-'+x.id+'" style="width:72px;text-align:center;padding:7px;margin:0">')+
       '<label style="font-size:10px;color:var(--dim)">Cost</label><input type="number" min="0" step="1" value="'+(+x.cost||0)+'" id="o-cost-'+x.id+'" style="width:72px;text-align:center;padding:7px;margin:0">'+
-      '<button class="btn small ghost" onclick="Owner.savePrice(\''+x.id+'\')">Save</button></div></div>').join('');
+      '<button class="btn small ghost" onclick="Owner.savePrice(\''+x.id+'\')">Save</button></div></div>';
+    }).join('');
   }
   function savePrice(id){
-    const p=oE('price-'+id), c=oE('cost-'+id); if(!p) return;
-    const v=Math.max(0,Math.round(parseFloat(p.value)||0));
-    const cost=Math.max(0,Math.round(parseFloat((c&&c.value)||0)||0));
-    doOp([{type:'set_price',oid:oid(),drink:id,k:'full',v},{type:'set_price',oid:oid(),drink:id,k:'cost',v:cost}], ()=>toastRes('Price/cost updated on every till'));
+    const c=oE('cost-'+id);
+    const x=(LAST_SUMMARY&&LAST_SUMMARY.drinks||[]).find(d=>d.id===id);
+    const pk=x?primaryPriceKey(x):'full';
+    const p=pk?oE('price-'+id):null;
+    const ops=[];
+    if(p){ const v=Math.max(0,Math.round(parseFloat(p.value)||0)); ops.push({type:'set_price',oid:oid(),drink:id,k:pk,v}); }
+    if(c){ const cost=Math.max(0,Math.round(parseFloat(c.value)||0)); ops.push({type:'set_price',oid:oid(),drink:id,k:'cost',v:cost}); }
+    if(!ops.length) return;
+    doOp(ops, ()=>toastRes('Price/cost updated on every till'));
   }
 
   function renderPlan(d){
@@ -3649,17 +3888,30 @@ maybeShowInstall();
     const drawerMpesa=Math.max(0,t.drawer_mpesa!=null?t.drawer_mpesa:(mpesaSales+dpMpesa));
     const retCash=Math.max(0,t.returnsCash||0);
     const retMpesa=Math.max(0,t.returnsMpesa||0);
-    // Estimated gross profit (only for drinks with a buying cost set)
-    let costTotal=0, costKnown=false;
-    (d.drinks||[]).forEach(x=>{
-      const c=Math.max(0,+x.cost||0); if(!c) return;
-      costKnown=true;
-      const soldMl=Math.max(0,+x.soldMl||0);
-      const isK=x.keg|| (x.cups && x.cups!=='[]' && x.cups!=='');
-      if(isK){ costTotal += c * (soldMl / Math.max(1,+x.barrelMl||50000)); }
-      else { costTotal += c * (soldMl / Math.max(1,+x.size||1)); }
-    });
-    const profitLine = costKnown ? '<div class="subrow" style="margin-top:8px"><span>Estimated gross profit (costs set)</span><b style="color:' + (((t.total||0)-costTotal)>=0?'var(--mpesa)':'var(--ember)') + '">'+kes(Math.round((t.total||0)-costTotal))+'</b></div><div class="subrow"><span>Estimated stock cost of what sold</span><b>'+kes(Math.round(costTotal))+'</b></div>' : '<div class="mini" style="margin-top:8px">Set a buying cost on each drink (Prices card) to see estimated profit.</div>';
+    // Gross profit: money collected in this window minus the buying cost of the
+    // stock those sales consumed. The server converts each serving back into
+    // bottles / packs / barrels, so shots, cups and sub-units all reconcile.
+    let profitLine='';
+    if(t.costed){
+      const gp=Math.round(t.gross_profit!=null?t.gross_profit:0);
+      const cogs=Math.round(t.cogs!=null?t.cogs:0);
+      const rev=Math.round(t.revenue_for_profit!=null?t.revenue_for_profit:0);
+      profitLine=
+        '<div class="subrow" style="margin-top:8px;border-top:1px solid var(--line2);padding-top:8px"><span><b>Gross profit</b> · sales − stock cost</span><b class="money" style="font-size:20px;color:'+(gp>=0?'var(--mpesa)':'var(--ember)')+'">'+kes(gp)+'</b></div>'+
+        '<div class="subrow"><span>Sales counted for profit</span><b>'+kes(rev)+'</b></div>'+
+        '<div class="subrow"><span>Buying cost of stock sold</span><b>'+kes(cogs)+'</b></div>'+
+        (t.profit_margin!=null?'<div class="subrow"><span>Profit margin</span><b>'+t.profit_margin+'%</b></div>':'');
+      const pd=(d.profit_drinks||[]).filter(x=>x.cost_known);
+      if(pd.length){
+        profitLine+='<div class="cardhead" style="margin-top:12px">Profit by product</div>';
+        profitLine+=pd.slice(0,8).map(x=>'<div class="subrow"><span>'+esc(x.name)+'</span><b style="color:'+(x.profit>=0?'var(--mpesa)':'var(--ember)')+'">'+kes(x.profit)+(x.margin!=null?' <span style="color:var(--dim);font-size:10px">'+x.margin+'%</span>':'')+'</b></div>').join('');
+      }
+      if(t.uncosted_drinks&&t.uncosted_drinks.length){
+        profitLine+='<div class="mini" style="color:var(--gold)">No buying price yet (their cost is left out): '+t.uncosted_drinks.map(esc).join(', ')+'</div>';
+      }
+    } else {
+      profitLine='<div class="mini" style="margin-top:8px">Add a buying price per bottle, pack or barrel in Stock to see gross profit.</div>';
+    }
     const open=(d.shifts||[]).find(s=>!s.close_at);
     const lastClosed=(d.shifts||[]).find(s=>!!s.close_at);
     let shiftHtml='';
@@ -3713,7 +3965,7 @@ maybeShowInstall();
     const lastTake=d.last_take||null, takeSince=lastTake?lastTake.t:(window._SFROM||0);
     let prevC={}; if(lastTake){ try{ prevC=JSON.parse(lastTake.counts||'{}'); }catch(e){} }
     const agg=d.take_agg||{}, ownerAgg=d.owner_take_agg||{}, ownerUnits=d.owner_take_units||{};
-    let ownerTotal=0, Tmin=0, Tmax=0, Tbook=0;
+    let ownerTotal=0, Tmin=0, Tmax=0, Tbook=0, Tpmin=0, Tpmax=0, Tcosted=0;
     const restockQ=id=>(d.restocks||[]).filter(r=>r.drink===id&&r.t>takeSince).reduce((a,r)=>a+r.qty,0);
     const wasteQ=id=>(d.waste||[]).filter(w=>w.drink===id&&w.t>takeSince).reduce((a,w)=>a+w.qty,0);
     const rows=d.drinks.map(x=>{
@@ -3731,6 +3983,16 @@ maybeShowInstall();
       const sold=Math.max(0,has-c-(ownerUnits[x.id]||0));
       const band=drinkBand(x,sold), book=(agg[x.id]||0)-ownM;
       Tmin+=band.min; Tmax+=band.max; Tbook+=book;
+      // Profit on the stock this count says was consumed: sales value minus the
+      // buying cost of those bottles / packs / barrels.
+      let profitLine='', pMin=0, pMax=0;
+      if((+x.cost||0)>0){
+        const costUnits=keg?sold/Math.max(1,+x.barrelMl||50000):sold;
+        const cogs=costUnits*(+x.cost||0);
+        pMin=band.min-cogs; pMax=band.max-cogs;
+        Tpmin+=pMin; Tpmax+=pMax; Tcosted++;
+        profitLine=' · <span style="color:'+(pMax>=0?'var(--mpesa)':'var(--ember)')+'">profit '+kes(Math.round(pMin))+'–'+kes(Math.round(pMax))+'</span>';
+      }
       const flag=(book<band.min-1)?' · <span style="color:var(--ember)">LOW</span>':(book>band.max+1)?' · <span style="color:var(--ember)">HIGH</span>':'';
       const soldLine=keg?('sold '+sold.toFixed(0)+' of '+has.toFixed(0)+' ml'+(wasteQ(x.id)?' · '+wasteQ(x.id).toFixed(0)+' ml wasted/tapped off':''))
         :goods?('sold '+sold.toFixed(1)+' of '+has+' '+esc(unit)):('sold '+sold.toFixed(1)+' of '+has+' opened');
@@ -3741,7 +4003,7 @@ maybeShowInstall();
         '<input type="number" step="'+(keg?'100':(goods?Math.min(0.25,1/Math.max(1,size)):'0.25'))+'" value="'+c+'" onchange="Owner.takeSet(\''+x.id+'\',this.value)" style="width:72px;text-align:center;padding:8px;margin:0">'+
         '<button class="btn small" style="padding:7px 10px;background:rgba(255,255,255,.05);color:var(--paper);border:1px solid var(--line2)" onclick="Owner.takeAdj(\''+x.id+'\',1)">+</button>'+
         '<button class="btn small ghost" style="padding:7px 9px;color:var(--ember)" title="Delete this drink" onclick="Owner.delDrink(\''+x.id+'\')">✕</button></div>'+
-        '<div class="mini" style="margin:6px 0 0">expected <b>'+kes(band.min)+'–'+kes(band.max)+'</b> · ledger '+kes(book)+flag+'</div></div></div>';
+        '<div class="mini" style="margin:6px 0 0">expected <b>'+kes(band.min)+'–'+kes(band.max)+'</b> · ledger '+kes(book)+flag+profitLine+'</div></div></div>';
     }).join('');
     const wind=(Tbook<Tmin-1)||(Tbook>Tmax+1);
     const gap = Tbook < Tmin ? (Tmin - Tbook) : (Tbook > Tmax ? (Tbook - Tmax) : 0);
@@ -3754,11 +4016,13 @@ maybeShowInstall();
     let hist='';
     (d.stocktakes||[]).forEach(st=>{
       let t={}; try{ t=JSON.parse(st.totals||'{}'); }catch(e){}
-      hist+='<div class="row" style="padding:5px 0"><div class="l"><b>'+dstr(st.t)+' '+hhmm(st.t)+'</b><span>'+esc(st.note||(st.by_name||'stock-take'))+'</span></div><div class="r"><b class="money" style="font-size:13px">'+kes(t.min||0)+' – '+kes(t.max||0)+'</b><br><span class="mini" style="margin:0">ledger '+kes(t.ledger||0)+'</span></div></div>';
+      const pf=(t.profit_min!=null||t.profit_max!=null)?' · profit '+kes(Math.round(t.profit_min||0))+' – '+kes(Math.round(t.profit_max||0)):'';
+      hist+='<div class="row" style="padding:5px 0"><div class="l"><b>'+dstr(st.t)+' '+hhmm(st.t)+'</b><span>'+esc(st.note||(st.by_name||'stock-take'))+'</span></div><div class="r"><b class="money" style="font-size:13px">'+kes(t.min||0)+' – '+kes(t.max||0)+'</b><br><span class="mini" style="margin:0">ledger '+kes(t.ledger||0)+pf+'</span></div></div>';
     });
     el.innerHTML=statusBanner+'<div class="subrow" style="border:none;font-size:11px;color:var(--dim);padding-bottom:4px">Set what is on hand now — total ml for kegs, bottles for drinks, packs/pieces for goods. The band is what the consumed stock should have earned.</div>'+rows+
       '<div class="subrow" style="margin-top:8px"><span>Expected in till since last take</span><b class="money">'+kes(Tmin)+' – '+kes(Tmax)+'</b></div>'+
       '<div class="subrow"><span>Recorded on ledger</span><b '+(wind?'style="color:var(--ember)"':'')+'>'+kes(Tbook)+'</b></div>'+
+      (Tcosted?'<div class="subrow"><span>Expected profit on consumed stock</span><b class="money" style="color:'+(Tpmax>=0?'var(--mpesa)':'var(--ember)')+'">'+kes(Tpmin)+' – '+kes(Tpmax)+'</b></div>':'<div class="mini">Add a buying price in Stock to see profit on the consumed stock.</div>')+
       '<div class="subrow"><span>Owner / comps · not collected</span><b class="money blue">'+kes(Math.max(0,ownerTotal))+'</b></div>'+
       '<label class="row" style="border:none;align-items:center;gap:10px;margin:10px 0 0;cursor:pointer"><input type="checkbox" id="o-tkShelfOwner" checked style="width:auto;margin:0;flex:none"><span class="mini" style="margin:0">Lock the shelf to these amounts — starts a fresh poured baseline from this count.</span></label>'+
       '<div class="rowflex" style="margin-top:10px;gap:8px"><button class="btn primary" style="flex:1" onclick="Owner.saveTake()">Save stock-take · record</button>'+
