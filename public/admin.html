@@ -6,9 +6,7 @@
 <meta name="theme-color" content="#0d0f0c">
 <title>Kaunta · Systems</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/Inter-400.ttf" as="font" type="font/ttf" crossorigin>
 <style>
 :root{
   --ink:#0b0d0a; --paper:#f4ead6; --dim:#9a917c; --gold:#e9b95c; --gold2:#ffd98a;
@@ -19,16 +17,12 @@
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{font-family:var(--sans);color:var(--paper);min-height:100vh;
-  background:
-    radial-gradient(1100px 620px at 118% -8%, rgba(233,185,92,.09), transparent 60%),
-    radial-gradient(880px 520px at -18% 16%, rgba(255,92,56,.07), transparent 55%),
-    linear-gradient(180deg,#0b0d0a,#12140f 70%);
-  background-attachment:fixed}
+  background:linear-gradient(180deg,#0b0d0a,#12140f 70%)}
 h1,h2,h3,.serif{font-family:var(--serif)}
 button{font-family:var(--sans)}
 .hidden{display:none!important}
 .wrap{max-width:980px;margin:0 auto;padding:18px 20px 60px}
-header{position:sticky;top:0;z-index:50;background:rgba(11,13,10,.82);backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:50;background:rgba(11,13,10,.88);border-bottom:1px solid var(--line)}
 .hd{max-width:980px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:13px 20px}
 .mark{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;color:#211407;
   background:linear-gradient(150deg,#ffd98a,#e9a73b 55%,#c47a1f);box-shadow:0 4px 18px rgba(233,169,59,.35)}
@@ -43,7 +37,6 @@ header{position:sticky;top:0;z-index:50;background:rgba(11,13,10,.82);backdrop-f
 .grid{display:grid;gap:10px;margin-bottom:14px}
 .grid.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .stat{border:1px solid var(--line);border-radius:18px;padding:15px;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.22);position:relative;overflow:hidden}
-.stat::before{content:'';position:absolute;inset:0;background:radial-gradient(120px 90px at 100% 0%,var(--glow,transparent),transparent 70%);opacity:.5;pointer-events:none}
 .stat .lbl{font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:1.5px;display:flex;align-items:center;gap:6px}
 .stat .dot{width:8px;height:8px;border-radius:3px}
 .stat .val{font-family:var(--serif);font-weight:800;font-size:24px;margin-top:10px}
@@ -68,6 +61,7 @@ textarea{resize:vertical;min-height:80px}
 .btn.sm{padding:8px 11px;font-size:11px;border-radius:9px}
 .btn.danger{background:rgba(255,92,56,.12);color:var(--ember);border:1px solid rgba(255,92,56,.3)}
 .row{display:flex;align-items:center;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.row .r{text-align:right;flex:none}
 .row:last-child{border-bottom:none}
 .row .m{flex:1;min-width:220px}
 .row .m b{display:block;font-size:15px;font-weight:700}
@@ -100,6 +94,11 @@ textarea{resize:vertical;min-height:80px}
 .ann .ah{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .ann .ah span{font-size:10px;color:var(--dim)}
 .ann .ab{font-size:13.5px;line-height:1.55}
+#barSheet{position:fixed;inset:0;z-index:250;display:flex;align-items:flex-end;justify-content:center}
+#barSheet.hidden{display:none}
+#barSheet .scrim{position:absolute;inset:0;background:rgba(0,0,0,.6);opacity:0;transition:.25s}
+#barSheet .panel{position:relative;width:100%;max-width:520px;background:linear-gradient(180deg,#1a1d15,#12140f);border:1px solid var(--line2);border-bottom:none;border-radius:24px 24px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom));transform:translateY(40px);opacity:0;transition:.28s cubic-bezier(.22,1,.3,1);max-height:86vh;overflow-y:auto}
+#barSheet.open .scrim{opacity:1}#barSheet.open .panel{transform:none;opacity:1}
 @media(max-width:640px){.grid.stats{grid-template-columns:1fr 1fr}}
 </style>
 </head>
@@ -149,13 +148,18 @@ body.nxt .overlay{padding-top:76px}
     <div class="mark"><svg viewBox="0 0 24 24"><path d="M6 3v18M9.5 3v18M13 3v18M16.5 3v14" stroke-width="1.8"/><path d="m16.5 3-10.5 18" stroke-width="1.8"/></svg></div>
     <div class="brand">Kaunta Systems<small id="sysUser">Operator console</small></div>
     <span class="pill2" id="netPill">…</span>
-    <div class="gear" onclick="logout()" title="Log out">&#10008;</div>
+    <div class="gear" onclick="logout()" title="Log out">&#10008;</div><span style="font-size:11px;color:var(--dim);font-weight:700;letter-spacing:.6px;text-transform:uppercase">Log out</span>
   </div>
 </header>
 
 <div class="wrap">
   <div id="main" class="hidden">
     <div class="grid stats" id="stats"></div>
+
+    <div class="card hidden" id="attentionCard">
+      <div class="cardhead">Needs attention</div>
+      <div id="attention"></div>
+    </div>
 
     <div class="card">
       <div class="cardhead">Bars <span style="margin-left:auto"><input id="barSearch" placeholder="Search name, slug or join code…" style="width:220px;margin:0;padding:9px 12px;font-size:12.5px;display:inline-block"></span></div>
@@ -174,6 +178,22 @@ body.nxt .overlay{padding-top:76px}
       <button class="btn primary" style="width:100%" onclick="postAnnounce()">Post to all bars</button>
       <div id="anns" style="margin-top:14px"></div>
     </div>
+
+    <div class="card">
+      <div class="cardhead">Tools</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn sm ghost" onclick="resetPass()">Reset any password</button>
+        <button class="btn sm ghost" onclick="postAnnounce()">Broadcast announcement</button>
+      </div>
+      <p class="mini" style="margin-top:8px">Tools apply across all bars. Use the Bars list above for per-bar actions.</p>
+    </div>
+
+    <!-- bar detail sheet -->
+    <div id="barSheet" class="hidden">
+      <div class="scrim" onclick="closeBarSheet()"></div>
+      <div class="panel" id="barSheetBody"></div>
+    </div>
+
   </div>
 </div>
 
@@ -274,17 +294,18 @@ async function loadStats(){
   if(!r.ok) return;
   const d=r.data, c=d.counts||{};
   const el=document.getElementById('stats');
+  const num=n=>String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,',');
   el.innerHTML=
-    st('Total bars', c.total||0, c.total>0?Math.round((c.active||0)/c.total*100)+'% active':'', 'al','var(--paper)')+
-    st('Active', c.active||0, 'paid', 'on','var(--mpesa)')+
-    st('Trial', c.trial||0, 'free window', 'tr','var(--gold)')+
-    st('Grace', c.grace||0, 'unpaid window', 'gr','#e2a63b')+
-    st('Suspended', c.suspended||0, 'blocked', 'sz','var(--ember)')+
+    st('Total bars', num(c.total||0), c.total>0?Math.round((c.active||0)/c.total*100)+'% active':'', 'on','var(--mpesa)')+
+    st('Active', num(c.active||0), 'paid', 'on','var(--mpesa)')+
+    st('Trial', num(c.trial||0), 'free window', 'tr','var(--gold)')+
+    st('Grace', num(c.grace||0), 'unpaid window', 'gr','#e2a63b')+
+    st('Suspended', num(c.suspended||0), 'blocked', 'sz','var(--ember)')+
     st('Revenue (all time)', kes(d.revenue?d.revenue.total_ksh:0), (d.revenue?d.revenue.payments:0)+' payments recorded', 'st','var(--gold)')+
-    st('Sales today', kes(d.today?d.today.sales_ksh:0), (d.today?d.today.sales:0)+' sales · '+(d.today?d.today.synced_bars:0)+' bars synced', 'sz','var(--ember)');
+    st('Sales today', kes(d.today?d.today.sales_ksh:0), (d.today?d.today.sales:0)+' sales · '+(d.today?d.today.synced_bars:0)+' bars synced', 'sz','var(--paper)');
 }
-function st(lbl,v,sub,dot,glow){
-  return '<div class="stat" style="--glow:'+glow+'"><div class="lbl"><span class="dot '+dot+'"></span>'+lbl+'</div><div class="val" style="color:'+(dot==='al'?'var(--paper)':'')+'">'+v+'</div><div class="sub">'+sub+'</div></div>';
+function st(lbl,v,sub,dot,color){
+  return '<div class="stat"><div class="lbl"><span class="dot '+dot+'"></span>'+lbl+'</div><div class="val" style="color:'+color+'">'+v+'</div><div class="sub">'+sub+'</div></div>';
 }
 
 let barTimer;
@@ -297,6 +318,7 @@ async function loadBars(){
   if(!r.ok) return;
   const el=document.getElementById('bars');
   const bars=r.data.bars||[];
+  renderAttention(bars);
   if(!bars.length){ el.innerHTML='<div class="empty">No bars found.</div>'; return; }
   el.innerHTML=bars.map(b=>{
     const s=b.subscription||{status:'suspended'};
@@ -306,15 +328,35 @@ async function loadBars(){
       '<span>'+esc(b.slug)+' · code <b style="color:var(--gold)">'+esc(b.join_code||'—')+'</b> · joined '+fmtDate(b.created_at)+' · sync '+fmtAgo(b.last_sync)+'</span>'+
       '<span style="display:block;margin-top:2px">'+ (b.people||1)+' people · '+ (b.sales_count||0)+' sales · '+ (b.paid_payments||0)+' paid payments · price KES '+(s.price_cents?Math.round(s.price_cents/100):500)+'</span></div>'+
       '<div class="acts">'+
-      '<button class="btn sm ghost" onclick="renew(\''+b.id+'\',7)">+7d</button>'+
-      '<button class="btn sm ghost" onclick="renew(\''+b.id+'\',30)">+30d</button>'+
-      '<button class="btn sm ghost" onclick="renew(\''+b.id+'\',90)">+90d</button>'+
-      '<button class="btn sm ghost" onclick="renewCustom(\''+b.id+'\')">Days…</button>'+
-      '<button class="btn sm ghost" onclick="setStatus(\''+b.id+'\',\'trial\')">Trial</button>'+
-      '<button class="btn sm ghost" onclick="setStatus(\''+b.id+'\',\'activate\')">Activate</button>'+
-      '<button class="btn sm danger" onclick="setStatus(\''+b.id+'\',\'suspend\')">Suspend</button>'+
-      '<button class="btn sm ghost" onclick="setPrice(\''+b.id+'\')">Price…</button>'+
-      '<button class="btn sm ghost" onclick="resetPass()">Reset password…</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();openBarSheet(\''+b.id+'\')">View</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();renew(\''+b.id+'\',7)">+7d</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();renew(\''+b.id+'\',30)">+30d</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();renew(\''+b.id+'\',90)">+90d</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();renewCustom(\''+b.id+'\')">Days…</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();setStatus(\''+b.id+'\',\'trial\')">Trial</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();setStatus(\''+b.id+'\',\'activate\')">Activate</button>'+
+      '<button class="btn sm danger" onclick="event.stopPropagation();setStatus(\''+b.id+'\',\'suspend\')">Suspend</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();setPrice(\''+b.id+'\')">Price…</button>'+
+      '</div></div>';
+  }).join('');
+}
+function renderAttention(bars){
+  const card=document.getElementById('attentionCard');
+  const el=document.getElementById('attention');
+  const att=bars.filter(b=>{
+    const s=b.subscription||{status:'suspended'};
+    return s.status==='suspended'||s.status==='grace';
+  });
+  if(!att.length){ card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  el.innerHTML=att.map(b=>{
+    const s=b.subscription||{status:'suspended'};
+    const pill=statusPill(s.status);
+    return '<div class="row"><div class="m"><b>'+esc(b.name)+' <span class="tag '+pill.c+'"><span class="dp"></span>'+pill.t+'</span></b>'+
+      '<span>'+esc(b.slug)+' · code <b style="color:var(--gold)">'+esc(b.join_code||'—')+'</b></span></div>'+
+      '<div class="acts">'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();openBarSheet(\''+b.id+'\')">View</button>'+
+      '<button class="btn sm ghost" onclick="event.stopPropagation();setStatus(\''+b.id+'\',\'activate\')">Activate</button>'+
       '</div></div>';
   }).join('');
 }
@@ -323,6 +365,38 @@ function statusPill(s){
   if(s==='trial') return {t:'Trial',c:'trial'};
   if(s==='grace') return {t:'Grace',c:'grace'};
   return {t:'Suspended',c:'suspended'};
+}
+async function openBarSheet(barId){
+  const r=await api('/api/admin/bars?q=','');
+  if(!r.ok) return;
+  const b=(r.data.bars||[]).find(x=>x.id===barId);
+  if(!b) return;
+  const s=b.subscription||{status:'suspended'};
+  const p=statusPill(s.status);
+  const el=document.getElementById('barSheetBody');
+  el.innerHTML='<h3 style="margin:0 0 8px 0">'+esc(b.name)+'</h3>'+
+    '<div class="subrow"><span>Slug</span><b>'+esc(b.slug)+'</b></div>'+
+    '<div class="subrow"><span>Join code</span><b style="color:var(--gold)">'+esc(b.join_code||'—')+'</b></div>'+
+    '<div class="subrow"><span>Status</span><span class="tag '+p.c+'">'+p.t+'</span></div>'+
+    '<div class="subrow"><span>People</span><b>'+(b.people||1)+'</b></div>'+
+    '<div class="subrow"><span>Sales</span><b>'+(b.sales_count||0)+'</b></div>'+
+    '<div class="subrow"><span>Paid payments</span><b>'+(b.paid_payments||0)+'</b></div>'+
+    '<div class="subrow"><span>Price</span><b class="money">'+kes(s.price_cents?Math.round(s.price_cents/100):500)+'/mo</b></div>'+
+    '<div class="subrow"><span>Joined</span><b>'+fmtDate(b.created_at)+'</b></div>'+
+    '<div class="subrow"><span>Last sync</span><b>'+fmtAgo(b.last_sync)+'</b></div>'+
+    '<div style="margin-top:14px;display:flex;gap:8px">'+
+    '<button class="btn ghost" onclick="closeBarSheet()">Close</button>'+
+    '<button class="btn primary" onclick="event.stopPropagation();setStatus(\''+b.id+'\',\'activate\')">Activate</button>'+
+    '<button class="btn sm ghost" onclick="event.stopPropagation();setPrice(\''+b.id+'\')">Price…</button>'+
+    '<button class="btn sm ghost" onclick="event.stopPropagation();renewCustom(\''+b.id+'\')">Renew…</button>'+
+    '</div>';
+  document.getElementById('barSheet').classList.remove('hidden');
+  document.getElementById('barSheet').classList.add('open');
+}
+function closeBarSheet(){
+  const el=document.getElementById('barSheet');
+  el.classList.remove('open');
+  el.classList.add('hidden');
 }
 async function renew(barId,days){ await doAdmin('/api/admin/renew',{bar_id:barId,days},'Renewed +'+days+'d'); }
 async function renewCustom(barId){

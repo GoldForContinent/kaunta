@@ -14,6 +14,9 @@ exports/
 Thumbs.db
 .DS_Store
 
+# QA harness — dev-only screenshots + mocks, not part of the PWA
+qa/
+
 # Editor
 .vscode/
 .idea/

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0d0f0c">
 <meta name="description" content="Kaunta — the bar ledger that never sleeps. Sales, split-units, M-Pesa and debt in one tap.">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,11 +15,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Kaunta">
 <script src="install.js"></script>
+<link rel="preload" href="fonts/Inter-400.ttf" as="font" type="font/ttf" crossorigin>
 <title>Kaunta — Bar Ledger</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<style>
+<link rel="stylesheet" href="ui.css">
 :root{
   --ink:#0d0f0c;
   --ink2:#14160f;
@@ -419,7 +417,6 @@ nav{
 #o-weekDays .chip{padding:8px 12px;font-size:11px}
 #o-payov .ov-card{max-height:86vh;overflow:auto}
 @media(min-width:700px){#app{max-width:560px}}
-</style>
 </head>
 <body>
 
@@ -2123,10 +2120,11 @@ function doPay(){
   save(); enqueue('debt_payment',{who,amount:amt}); closeSheet(); toast(who+' paid '+kes(amt)); chime();
   renderDeni(); renderDash();
 }
-function clearDeni(i){
+async function clearDeni(i){
   const entries=Object.entries(DB.debts).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   const [who,v]=entries[i];
-  if(confirm('Clear debt for '+who+' ('+kes(v)+')?')){ DB.debts[who]=0; save(); toast(who+' cleared'); renderDeni(); renderDash(); }
+  if(!await confirmSheet('Clear debt for '+who+' ('+kes(v)+')?')) return;
+  DB.debts[who]=0; save(); toast(who+' cleared'); renderDeni(); renderDash();
 }
 function openCustomerPurchases(who){
   const sales=[...DB.sales].filter(s=>s.pay==='deni'&&s.who===who).sort((a,b)=>b.t-a.t);
@@ -2207,10 +2205,10 @@ function renderHist(){
   });
   el.innerHTML=html;
 }
-function returnSale(o){
+async function returnSale(o){
   const d=DB.drinks.find(x=>x.id===o.drink);
   const nm=d?d.name:(o.drink||'Item');
-  if(!confirm('Return '+o.qty+' × '+nm+' ('+kes(o.price)+') for '+o.who+'?\nStock and money will be reversed.')) return;
+  if(!await confirmSheet('Return '+o.qty+' × '+nm+' ('+kes(o.price)+') for '+o.who+'? Stock and money will be reversed.')) return;
   const st=curStaff(); const t=Date.now();
   const price=Math.abs(o.price||0);
   const pm=d?pourMl(d,o.size,o.qty):0;
@@ -2524,10 +2522,10 @@ function removeDrinkLocal(id){
   try{ delete TAKE[id]; }catch(e){}
 }
 /* Delete a drink: tombstone via the append-only change log so every device follows. */
-function delDrink(id){
+async function delDrink(id){
   const d=DB.drinks.find(x=>x.id===id);
   if(!d) return;
-  if(!confirm('Delete "'+d.name+'" from the stock list?\n\nIts sales history stays in reports, but the drink is removed from every device. This cannot be undone.')) return;
+  if(!await confirmSheet('Delete "'+d.name+'" from the stock list? Its sales history stays in reports, but the drink is removed from every device.')) return;
   const ct=curStaff();
   removeDrinkLocal(id);
   save(); enqueue('delete_drink',{drink:id,dname:d.name,uid:ct?ct.id:'',by_name:ct?ct.name:''});
@@ -3364,8 +3362,8 @@ function addDrink(){
   const got=stockMl?(' · '+qty+(keg?' ml':(goods?' '+unit:' bottle'+(qty===1?'':'s')))):'';
   closeSheet(); toast(n+' added'+got); renderStock(); renderSell();
 }
-function newDay(){
-  if(!confirm('Start a new day?\nSales stay in history, today\'s sold-report resets (what is still on the shelf carries over to tomorrow), and any open shift is handed over.')) return;
+async function newDay(){
+  if(!await confirmSheet('Start a new day? Sales stay in history, today\'s sold-report resets, and any open shift is handed over.')) return;
   const s0=openShift();
   if(s0){ s0.close_at=Date.now(); enqueue('set_shift',{action:'close',id:s0.id,t:Date.now()}); }
   DB.drinks.forEach(d=>d.soldMl=0);
@@ -3465,8 +3463,8 @@ function saveBar(){
   document.getElementById('barName').innerHTML = DB.bar+'<small>Bar Ledger</small>';
   save(); enqueue('set_bar',{name:DB.bar}); closeSheet(); toast('Saved: '+DB.bar);
 }
-function wipeAll(){
-  if(!confirm('Erase ALL data and start fresh?')) return;
+async function wipeAll(){
+  if(!await confirmSheet('Erase ALL data and start fresh?')) return;
   localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY);
   DB=localShell((DB&&DB.bar)||'Kaunta');
   save(); closeSheet(); go('dash'); renderDash(); renderStock(); toast('Fresh start. Tap the counter!');
@@ -3684,6 +3682,32 @@ maybeShowInstall();
       if(p<1) requestAnimationFrame(f);
     })(performance.now());
   }
+  function alertSheet(m){
+    return new Promise(resolve=>{
+      openSheet('<div style="padding:12px 0"><div style="font-size:13px;color:var(--dim);margin-bottom:14px;line-height:1.5">'+esc(m)+'</div><button class="btn primary" onclick="closeSheet();resolve()">OK</button></div>');
+    });
+  }
+  function confirmSheet(m,yesLabel){
+    return new Promise(resolve=>{
+      openSheet('<div style="padding:12px 0"><div style="font-size:13px;color:var(--dim);margin-bottom:14px;line-height:1.5">'+esc(m)+'</div><div style="display:flex;gap:8px"><button class="btn ghost" onclick="closeSheet();resolve(false)">Cancel</button><button class="btn primary" onclick="closeSheet();resolve(true)">'+(yesLabel||'Confirm')+'</button></div></div>');
+    });
+  }
+  function formSheet(title,fields,submitLabel){
+    return new Promise(resolve=>{
+      let html='<div style="padding:12px 0"><h3 style="margin:0 0 10px 0">'+esc(title)+'</h3>';
+      fields.forEach(f=>{
+        html+='<div style="margin-bottom:10px"><label class="lbl" style="display:block;margin-bottom:4px">'+esc(f.label)+'</label><input id="sf-'+f.name+'" type="'+(f.type||'text')+'" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--paper)" value="'+esc(f.value||'')+'" placeholder="'+esc(f.placeholder||'')+'"></div>';
+      });
+      html+='<div style="margin-top:14px;display:flex;gap:8px"><button class="btn ghost" onclick="closeSheet();resolve(null)">Cancel</button><button class="btn primary" id="sfSubmit">'+(submitLabel||'Save')+'</button></div></div>';
+      openSheet(html);
+      document.getElementById('sfSubmit').onclick=()=>{
+        const vals={}; fields.forEach(f=>vals[f.name]=document.getElementById('sf-'+f.name).value); closeSheet(); resolve(vals);
+      };
+    });
+  }
+  function reportSheet(out){
+    openSheet('<div style="padding:12px 0"><h3 style="margin:0 0 8px 0">Copy report</h3><textarea id="crText" style="width:100%;height:150px;padding:10px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--paper);font-family:monospace;font-size:11px;white-space:pre-wrap">'+esc(out)+'</textarea><div style="margin-top:10px;display:flex;gap:8px"><button class="btn ghost" onclick="closeSheet()">Close</button><button class="btn primary" onclick="navigator.clipboard.writeText(document.getElementById(\'crText\').value).then(()=>{toastRes(\'Copied\');closeSheet();})">Copy</button></div></div>');
+  }
 
   async function doOp(ops, after){
     // Direct owner tools also get an actor, so a stock-take or price change can
@@ -3695,7 +3719,7 @@ maybeShowInstall();
       return p;
     });
     const r=await api('/api/op',{ops:stamped});
-    if(!r.ok){ alert(r.data.error||'Failed — check subscription'); return; }
+    if(!r.ok){ await alertSheet(r.data.error||'Failed — check subscription'); return; }
     if(after) after();
     loadSummary();
     loadStory(true);
@@ -4085,11 +4109,12 @@ maybeShowInstall();
       '<button class="btn small ghost" style="flex:0 0 auto" onclick="Owner.takeReset()">Reset counts</button></div>'+
       (hist?'<div class="ctlbl" style="margin-top:16px">Recent stock-takes</div>'+hist:'<p class="mini" style="margin-top:8px">No stock-takes yet — save one and it becomes a dated record with its valuation.</p>');
   }
-  function saveTake(){
-    const note=(prompt('Note for this stock-take (optional):')||'').trim();
+  async function saveTake(){
+    const note=await formSheet('Stock-take note',[{name:'note',label:'Note (optional)',placeholder:'e.g. weekly count after delivery'}],'Save');
+    if(note===null) return;
     const el=oE('tkShelfOwner'), setShelf=!!(el&&el.checked);
     const from=(LAST_SUMMARY&&LAST_SUMMARY.last_take)?LAST_SUMMARY.last_take.t:(window._SFROM||0);
-    doOp([{type:'stocktake',oid:oid(),counts:Object.assign({},TAKE_COUNTS),note,from,t:Date.now(),uid:PROFILE?PROFILE.id:'',name:PROFILE?PROFILE.name:'',set_shelf:setShelf?1:0}],
+    doOp([{type:'stocktake',oid:oid(),counts:Object.assign({},TAKE_COUNTS),note:(note.note||'').trim(),from,t:Date.now(),uid:PROFILE?PROFILE.id:'',name:PROFILE?PROFILE.name:'',set_shelf:setShelf?1:0}],
       ()=>{ TAKE_DIRTY={}; TAKE_STOCK={}; toastRes(setShelf?'Stock-take saved — shelf locked as baseline':'Stock-take saved — valuation recorded'); });
   }
   function takeStep(id){
@@ -4108,10 +4133,10 @@ maybeShowInstall();
     TAKE_COUNTS[id]=n; TAKE_DIRTY[id]=1; if(LAST_SUMMARY) renderStocktake(LAST_SUMMARY);
   }
   function takeReset(){ TAKE_COUNTS={}; TAKE_STOCK={}; TAKE_DIRTY={}; if(LAST_SUMMARY) renderStocktake(LAST_SUMMARY); }
-  function delDrink(id){
+  async function delDrink(id){
     const x=(LAST_SUMMARY&&LAST_SUMMARY.drinks||[]).find(d=>d.id===id);
     const nm=x?x.name:'this drink';
-    if(!confirm('Delete "'+nm+'" from the stock list?\n\nSales history stays in reports, but the drink is removed from every device.')) return;
+    if(!await confirmSheet('Delete "'+nm+'" from the stock list? Sales history stays in reports, but the drink is removed from every device.')) return;
     delete TAKE_COUNTS[id];
     doOp([{type:'delete_drink',oid:oid(),drink:id,dname:nm,uid:PROFILE?PROFILE.id:'',by_name:PROFILE?PROFILE.name:''}],()=>toastRes('Removed '+nm));
   }
@@ -4166,17 +4191,20 @@ maybeShowInstall();
     h+='<p class="mini" style="margin-top:8px">Bartenders open the Till and log in with their phone number + your join code <b>'+esc(JOIN_CODE||'—')+'</b>.</p>';
     el.innerHTML=h;
   }
-  function empAdd(){
-    const name=(prompt('Employee name:')||'').trim(); if(!name) return;
-    const phone=(prompt('Phone number (e.g. 0712345678):')||'').trim(); if(!phone) return;
+  async function empAdd(){
+    const v=await formSheet('Add employee',[{name:'name',label:'Employee name'},{name:'phone',label:'Phone number (e.g. 0712345678)'}],'Add');
+    if(v===null) return;
+    const name=(v.name||'').trim(); const phone=(v.phone||'').trim();
+    if(!name||!phone){ await alertSheet('Please enter both name and phone'); return; }
     api('/api/bar/staff/add',{name,phone}).then(r=>{
       if(!r.ok){ toastRes(r.data.error||'Could not add employee'); return; }
       toastRes('Added '+name); renderEmployees();
     });
   }
-  function empEdit(id){
-    const name=(prompt('New name (leave blank to keep):')||'').trim();
-    const phone=(prompt('New phone (leave blank to keep):')||'').trim();
+  async function empEdit(id){
+    const v=await formSheet('Edit employee',[{name:'name',label:'New name (leave blank to keep)'},{name:'phone',label:'New phone (leave blank to keep)'}],'Save');
+    if(v===null) return;
+    const name=(v.name||'').trim(); const phone=(v.phone||'').trim();
     if(!name&&!phone){ toastRes('Nothing changed'); return; }
     const body={id}; if(name) body.name=name; if(phone) body.phone=phone;
     api('/api/bar/staff/update',body).then(r=>{
@@ -4184,8 +4212,8 @@ maybeShowInstall();
       toastRes('Employee updated'); renderEmployees();
     });
   }
-  function empDel(id){
-    if(!confirm('Remove this employee? They will no longer be able to log in.')) return;
+  async function empDel(id){
+    if(!await confirmSheet('Remove this employee? They will no longer be able to log in.')) return;
     api('/api/bar/staff/delete',{id}).then(r=>{
       if(!r.ok){ toastRes(r.data.error||'Could not remove'); return; }
       toastRes('Employee removed'); renderEmployees();
@@ -4215,15 +4243,17 @@ maybeShowInstall();
         '<button class="btn small" style="flex:1;background:rgba(255,255,255,.05);color:var(--dim);border:1px solid var(--line2)" onclick="Owner.writeOffDebt('+i+')">Write off</button></div></div>';
     }).join('');
   }
-  function payDebt(i){
+  async function payDebt(i){
     const x=DEBTS_SNAPSHOT[i]; if(!x) return;
-    const v=Math.max(0,Math.round(parseFloat(prompt('Amount received from '+x.name+'?',x.amount))||0));
-    if(!v) return;
-    doOp([{type:'debt_payment',oid:oid(),who:x.name,amount:v}],()=>toastRes('Payment recorded — '+kes(v)));
+    const v=await formSheet('Receive payment from '+esc(x.name),[{name:'amount',label:'Amount received (KES)',value:x.amount}],'Record');
+    if(v===null) return;
+    const amt=Math.max(0,Math.round(parseFloat(v.amount)||0));
+    if(!amt) return;
+    doOp([{type:'debt_payment',oid:oid(),who:x.name,amount:amt}],()=>toastRes('Payment recorded — '+kes(amt)));
   }
-  function writeOffDebt(i){
+  async function writeOffDebt(i){
     const x=DEBTS_SNAPSHOT[i]; if(!x) return;
-    if(!confirm('Write off '+kes(x.amount)+' for '+x.name+'? This forgives the debt — no cash is recorded.')) return;
+    if(!await confirmSheet('Write off '+kes(x.amount)+' for '+esc(x.name)+'? This forgives the debt — no cash is recorded.')) return;
     doOp([{type:'debt_writeoff',oid:oid(),who:x.name,amount:x.amount}],()=>toastRes(x.name+' written off'));
   }
 
@@ -4284,9 +4314,9 @@ maybeShowInstall();
         (ret?'':'<button class="btn small ghost" style="margin-top:5px;padding:4px 8px;color:var(--ember)" onclick="Owner.voidSale('+i+')">Void</button>')+'</div></div>';
     }).join('');
   }
-  function voidSale(i){
+  async function voidSale(i){
     const s=(LAST_SUMMARY&&LAST_SUMMARY.feed||[])[i]; if(!s||s.isReturn) return;
-    if(!confirm('Void this sale? Stock, money and any debt are reversed. It stays in the activity log.')) return;
+    if(!await confirmSheet('Void this sale? Stock, money and any debt are reversed. It stays in the activity log.')) return;
     doOp([{type:'return_sale',oid:oid(),drink:s.drink,size:s.size,qty:s.qty||1,price:Math.abs(s.price||0),pay:s.pay||'cash',who:s.who||'',uid:PROFILE?PROFILE.id:'',staff:PROFILE?PROFILE.name:'',round:s.round||'',t:Date.now()}],
       ()=>toastRes('Sale voided'));
   }
@@ -4321,8 +4351,9 @@ maybeShowInstall();
     }
     lines.push(''); lines.push('_Sent from Kaunta_');
     const out=lines.join('\n');
-    if(navigator.clipboard) navigator.clipboard.writeText(out).then(()=>toastRes('WhatsApp report copied')).catch(()=>{ prompt('Copy report:', out); });
-    else prompt('Copy report:', out);
+    if(navigator.clipboard){
+      navigator.clipboard.writeText(out).then(()=>toastRes('Report copied')).catch(()=>reportSheet(out));
+    } else reportSheet(out);
   }
   function exportCsv(){
     const rows=[['time','drink','portion','qty','amount','pay','staff','return']];
@@ -4339,13 +4370,13 @@ maybeShowInstall();
     setTimeout(()=>URL.revokeObjectURL(a.href),2000);
     toastRes('CSV downloaded ('+ownerRangeLabel()+')');
   }
-  function pickRange(){
-    const from=prompt('Start date (YYYY-MM-DD):', new Date(Date.now()-6*86400000).toISOString().slice(0,10));
-    if(!from) return;
-    const until=prompt('End date (YYYY-MM-DD):', new Date().toISOString().slice(0,10));
-    if(!until) return;
-    const f=new Date(from+'T00:00:00'); const u=new Date(until+'T00:00:00');
-    if(isNaN(f.getTime())||isNaN(u.getTime())){ toastRes('Invalid date'); return; }
+  async function pickRange(){
+    const today=new Date().toISOString().slice(0,10);
+    const sixAgo=new Date(Date.now()-6*86400000).toISOString().slice(0,10);
+    const v=await formSheet('Pick date range',[{name:'from',label:'Start date',type:'date',value:sixAgo},{name:'until',label:'End date',type:'date',value:today}],'Show');
+    if(v===null) return;
+    const f=new Date(v.from+'T00:00:00'); const u=new Date(v.until+'T00:00:00');
+    if(isNaN(f.getTime())||isNaN(u.getTime())){ await alertSheet('Invalid date'); return; }
     OWNER_FROM=f.getTime(); OWNER_UNTIL=u.getTime(); OWNER_RANGE='custom';
     loadSummary();
   }
